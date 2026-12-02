@@ -48,7 +48,7 @@ jobs:
           echo "data=$(find data -type f | sort | xargs -r sha256sum | sha256sum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
           echo "all=$(find data state -type f | sort | xargs -r sha256sum | sha256sum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
 
-      - uses: astral-sh/setup-uv@v10
+      - uses: astral-sh/setup-uv@v10.4.1 # no floating major tag upstream
         with:
           python-version: "3.12"
 
