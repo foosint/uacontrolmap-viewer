@@ -25,9 +25,8 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+    outputs:
+      deploy: ${{ steps.gate.outputs.deploy }}
     steps:
       - uses: actions/checkout@v7
 
@@ -122,7 +121,16 @@ jobs:
         with:
           path: web/dist
 
+  # Separate job (GitHub's recommended Pages layout): the artifact uploaded above is reliably
+  # visible by the time this job starts, and "Re-run failed jobs" only repeats the deploy.
+  deploy:
+    needs: build
+    if: needs.build.outputs.deploy == 'true'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
       - name: Deploy to GitHub Pages
         id: deployment
-        if: steps.gate.outputs.deploy == 'true'
         uses: actions/deploy-pages@v5
