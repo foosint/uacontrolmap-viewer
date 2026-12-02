@@ -71,8 +71,9 @@ const THROTTLE_MS = 250;
 const THUMB = 16; // px; keep in sync with .rs-in thumb size in styles.css
 const PREFETCH_AHEAD = 3; // days, minimum look-ahead
 const BUFFER_SEC = 3; // keep this much playback (screen seconds) loaded ahead of the playhead
-const START_SEC = 2; // load this much before playback starts moving
-const BG_CONCURRENCY = 4; // background loader for the rest of the play range
+const START_SEC = 2; // load this much before playback starts moving ...
+const START_MAX_DAYS = 6; // ... but never wait for more than this many days (slow links at high speed)
+const BG_CONCURRENCY = 2; // background loader for the rest of the play range
 const DEFAULT_PLAY_SPAN = 90; // days
 
 const toDay = (d: string) => Math.round(Date.parse(d + 'T00:00:00Z') / DAY_MS);
@@ -403,6 +404,7 @@ export function createTimeControl(parent: HTMLElement, opts: TimeControlOptions)
   let buffering = false;
   let gateUntil = -Infinity; // start buffer: days up to this playhead time must be loaded
   let bgGen = 0;
+  let bgPending = false;
 
   function request(d: string): Promise<void> {
     let pr = requested.get(d);
@@ -471,6 +473,7 @@ export function createTimeControl(parent: HTMLElement, opts: TimeControlOptions)
     }
     setBuffering(false);
     gateUntil = -Infinity;
+    if (bgPending) { bgPending = false; startBackground(); }
     tNow += dt * state.speed;
     let ended = false;
     let wrapped = false;
@@ -498,9 +501,9 @@ export function createTimeControl(parent: HTMLElement, opts: TimeControlOptions)
       void emit();
     }
     prefetchAfter(state.date);
-    gateUntil = toDay(state.date) + state.speed * START_SEC; // short start buffer
+    gateUntil = toDay(state.date) + Math.min(START_MAX_DAYS, state.speed * START_SEC); // short start buffer
+    bgPending = true; // background loader starts once the start buffer is in
     setPlaying(true);
-    startBackground();
   }
 
   /** Move the playhead (pauses playback). */
