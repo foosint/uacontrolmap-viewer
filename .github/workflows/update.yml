@@ -29,7 +29,7 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # The `data` branch is an orphan branch holding data/ and state/ at its
       # root. On the very first run it does not exist yet: start empty.
@@ -48,7 +48,7 @@ jobs:
           echo "data=$(find data -type f | sort | xargs -r sha256sum | sha256sum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
           echo "all=$(find data state -type f | sort | xargs -r sha256sum | sha256sum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
 
-      - uses: astral-sh/setup-uv@v5
+      - uses: astral-sh/setup-uv@v10
         with:
           python-version: "3.12"
 
@@ -96,7 +96,7 @@ jobs:
             echo "deploy=true" >> "$GITHUB_OUTPUT"
           fi
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         if: steps.gate.outputs.deploy == 'true'
         with:
           node-version: 24
@@ -114,10 +114,10 @@ jobs:
         if: steps.gate.outputs.deploy == 'true'
         run: cp -r data web/dist/data
 
-      - uses: actions/configure-pages@v5
+      - uses: actions/configure-pages@v6
         if: steps.gate.outputs.deploy == 'true'
 
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v5
         if: steps.gate.outputs.deploy == 'true'
         with:
           path: web/dist
@@ -125,4 +125,4 @@ jobs:
       - name: Deploy to GitHub Pages
         id: deployment
         if: steps.gate.outputs.deploy == 'true'
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
