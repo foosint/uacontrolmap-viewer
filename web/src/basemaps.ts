@@ -21,6 +21,20 @@ function raster(
   };
 }
 
+const ESRI = 'https://server.arcgisonline.com/ArcGIS/rest/services';
+
+/** Esri imagery with the Boundaries & Places label tiles on top (both raster, keyless). */
+function hybrid(): maplibregl.StyleSpecification {
+  const st = raster('esri', [`${ESRI}/World_Imagery/MapServer/tile/{z}/{y}/{x}`], 19,
+    'Tiles &copy; Esri &mdash; Source: Esri, Maxar, Earthstar Geographics, and the GIS User Community');
+  st.sources['esri-labels'] = {
+    type: 'raster', tiles: [`${ESRI}/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}`],
+    tileSize: 256, maxzoom: 19, attribution: 'Labels &copy; Esri',
+  };
+  st.layers.push({ id: 'esri-labels', type: 'raster', source: 'esri-labels' });
+  return st;
+}
+
 const subdomains = (tpl: string) => ['a', 'b', 'c'].map((s) => tpl.replace('{s}', s));
 
 export const BASEMAPS: readonly Basemap[] = [
@@ -39,6 +53,11 @@ export const BASEMAPS: readonly Basemap[] = [
     id: 'esri', label: 'Esri Satellite',
     style: raster('esri', ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'], 19,
       'Tiles &copy; Esri &mdash; Source: Esri, Maxar, Earthstar Geographics, and the GIS User Community'),
+  },
+  {
+    // satellite + Esri's transparent reference overlay (place names, borders): "hybrid"
+    id: 'esri-labels', label: 'Esri Satellite + names',
+    style: hybrid(),
   },
   {
     id: 'topo', label: 'OpenTopoMap',
