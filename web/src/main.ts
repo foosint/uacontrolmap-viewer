@@ -926,7 +926,7 @@ if (import.meta.env.DEV) {
   timeCtl = createTimeControl(bottom, {
     min, max, initial: time,
     days: store.manifest.days,
-    prefetch: (dates) => { for (const d of dates) void store.prefetch(isoToDay(d)); },
+    prefetch: (d) => store.prefetch(isoToDay(d)),
     onChange: (s) => {
       const prev = time;
       time = s;

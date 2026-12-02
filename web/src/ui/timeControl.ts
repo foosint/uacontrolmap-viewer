@@ -44,7 +44,8 @@ export interface TimeControlOptions {
   days?: number[];
   initial?: TimeState;
   /** Called while playing with the next few dates, so their data can be fetched ahead of time. */
-  prefetch?: (dates: string[]) => void;
+  /** Warm the caches for one day; the promise settles (never rejects) once its data is in memory. */
+  prefetch?: (date: string) => Promise<void>;
   /** Fired when the shown day / mode / range / speed changes. Never awaited: playback does not wait for renders. */
   onChange: (state: TimeState) => void | Promise<void>;
   /** Every animation frame while playing, with the fractional playhead day number. */
@@ -68,7 +69,10 @@ export interface TimeControl {
 const DAY_MS = 86_400_000;
 const THROTTLE_MS = 250;
 const THUMB = 16; // px; keep in sync with .rs-in thumb size in styles.css
-const PREFETCH_AHEAD = 3;
+const PREFETCH_AHEAD = 3; // days, minimum look-ahead
+const BUFFER_SEC = 3; // keep this much playback (screen seconds) loaded ahead of the playhead
+const START_SEC = 2; // load this much before playback starts moving
+const BG_CONCURRENCY = 4; // background loader for the rest of the play range
 const DEFAULT_PLAY_SPAN = 90; // days
 
 const toDay = (d: string) => Math.round(Date.parse(d + 'T00:00:00Z') / DAY_MS);
@@ -386,23 +390,69 @@ export function createTimeControl(parent: HTMLElement, opts: TimeControlOptions)
     stopRaf();
     const was = state.playing;
     if (was !== on) state = { ...state, playing: on };
-    if (!on) tNow = toDay(state.date); // paused: sit exactly on the shown day
+    if (!on) { tNow = toDay(state.date); setBuffering(false); gateUntil = -Infinity; bgGen++; } // paused: sit exactly on the shown day
     renderPlayUi();
     if (was !== on) opts.onPlayingChange?.(on);
     if (on) { tNow = toDay(state.date); lastTs = performance.now(); raf = requestAnimationFrame(tick); }
   }
   const pause = () => { if (state.mode === 'play' && state.playing) setPlaying(false); };
 
+  // ---- data buffering: playback waits (like video) instead of running ahead of the data ----
+  const loaded = new Set<string>(); // days whose data is in memory
+  const requested = new Map<string, Promise<void>>();
+  let buffering = false;
+  let gateUntil = -Infinity; // start buffer: days up to this playhead time must be loaded
+  let bgGen = 0;
+
+  function request(d: string): Promise<void> {
+    let pr = requested.get(d);
+    if (!pr) {
+      pr = (opts.prefetch ? opts.prefetch(d) : Promise.resolve()).then(() => { loaded.add(d); }, () => { loaded.add(d); });
+      requested.set(d, pr);
+    }
+    return pr;
+  }
+
+  /** Request the days after `date` covering BUFFER_SEC of playback at the current speed. */
   function prefetchAfter(date: string): void {
     if (!opts.prefetch || state.mode !== 'play') return;
-    const out: string[] = [];
+    const ahead = Math.max(PREFETCH_AHEAD, Math.ceil(state.speed * BUFFER_SEC));
+    const end = toDay(date) + ahead;
     let d: string | null = date;
-    for (let i = 0; i < PREFETCH_AHEAD; i++) {
-      d = d ? stepDate(d, 1) : null;
-      if (!d || d > state.to) break;
-      out.push(d);
-    }
-    if (out.length) opts.prefetch(out);
+    request(date);
+    while ((d = stepDate(d, 1)) && d <= state.to && toDay(d) <= end) request(d);
+  }
+
+  /** Low-priority loader for the rest of the play range (a few requests at a time). */
+  function startBackground(): void {
+    if (!opts.prefetch || state.mode !== 'play') return;
+    const gen = ++bgGen;
+    let d: string | null = state.date;
+    const next = async (): Promise<void> => {
+      while (gen === bgGen && state.mode === 'play' && state.playing && d && d <= state.to) {
+        const cur: string = d;
+        d = stepDate(cur, 1);
+        await request(cur);
+      }
+    };
+    for (let i = 0; i < BG_CONCURRENCY; i++) void next();
+  }
+
+  /** True when every available day in [floor(a), floor(b)] (within the range) is loaded. */
+  function readyThrough(a: number, b: number): boolean {
+    if (!opts.prefetch) return true;
+    const hi = Math.floor(b);
+    let d: string | null = dayIso(snapNum(Math.floor(a)));
+    for (; d && toDay(d) <= hi; d = stepDate(d, 1)) if (!loaded.has(d)) { request(d); return false; }
+    return true;
+  }
+
+  function setBuffering(on: boolean): void {
+    if (on === buffering) return;
+    buffering = on;
+    pPlay.classList.toggle('is-buffering', on);
+    pPlay.setAttribute('aria-busy', String(on));
+    pPlay.title = on ? 'Loading data…' : state.mode === 'play' && state.playing ? 'Pause (Space)' : 'Play (Space)';
   }
 
   function tick(now: number): void {
@@ -411,6 +461,16 @@ export function createTimeControl(parent: HTMLElement, opts: TimeControlOptions)
     const dt = Math.min(0.1, (now - lastTs) / 1000);
     lastTs = now;
     const lo = toDay(state.from), hi = toDay(state.to);
+    // hold the clock until the days the playhead is about to enter are loaded
+    const want = Math.min(hi, tNow + dt * state.speed);
+    if (!readyThrough(tNow, Math.max(want, Math.min(hi, gateUntil)))) {
+      setBuffering(true);
+      opts.onFrame?.(tNow, false);
+      raf = requestAnimationFrame(tick);
+      return;
+    }
+    setBuffering(false);
+    gateUntil = -Infinity;
     tNow += dt * state.speed;
     let ended = false;
     let wrapped = false;
@@ -438,7 +498,9 @@ export function createTimeControl(parent: HTMLElement, opts: TimeControlOptions)
       void emit();
     }
     prefetchAfter(state.date);
+    gateUntil = toDay(state.date) + state.speed * START_SEC; // short start buffer
     setPlaying(true);
+    startBackground();
   }
 
   /** Move the playhead (pauses playback). */
@@ -611,7 +673,7 @@ export function createTimeControl(parent: HTMLElement, opts: TimeControlOptions)
   function renderPlayUi(): void {
     if (state.mode !== 'play') return;
     pPlay.textContent = state.playing ? '⏸' : '▶';
-    pPlay.title = state.playing ? 'Pause (Space)' : 'Play (Space)';
+    pPlay.title = buffering ? 'Loading data…' : state.playing ? 'Pause (Space)' : 'Play (Space)';
     pPlay.setAttribute('aria-label', state.playing ? 'Pause' : 'Play');
     pPlay.classList.toggle('active', state.playing);
     pLoop.classList.toggle('active', state.loop);

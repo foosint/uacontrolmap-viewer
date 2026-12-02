@@ -28,7 +28,7 @@ const UA = '#1565c0';
 const HOSTILE = '#ff8080'; // milsymbol hostile / friendly frame fills
 const FRIEND = '#80e0ff';
 
-export interface RowDef { id: string; label: string; sym: string; range?: boolean; experimental?: boolean }
+export interface RowDef { id: string; label: string; sym: string; range?: boolean; experimental?: boolean; info?: string }
 export interface GroupDef { id: string; name: string; collapsed?: boolean; rows: RowDef[] }
 
 const line = (color: string, w: number, extra = '') =>
@@ -65,6 +65,26 @@ const SYMBOLS: Record<string, string> = {
   'fort-other': line('#e65100', 1.6, 'stroke-dasharray="4 2"'),
 };
 
+/** (?) explanations for rows that need one (zoom limits, modes, data caveats). */
+const INFO: Record<string, string> = {
+  "units-ru": "Unit positions from the source map. Below zoom 9 overlapping symbols are hidden: zoom in to see all units. Click a symbol for details, right-click for its track.",
+  "units-ua": "Unit positions from the source map. Below zoom 9 overlapping symbols are hidden: zoom in to see all units. Click a symbol for details, right-click for its track.",
+  "units-parked": "Units whose position is unknown. The source map parks them in boxes at sea; they are shown faded.",
+  "tracks": "Range mode only: dashed movement paths of all units within the selected range. To see a single unit's track, right-click the unit instead.",
+  "areas-other": "Other areas marked on the source map that are neither Russian-held nor Ukrainian gains.",
+  "frontline": "Front line of the shown day. In Range mode a dashed red line shows the front line at the start of the range. The curve button (top right) smooths its corners.",
+  "changes": "Range mode only: territory gained by Russia (red) or Ukraine (blue) between the start and the end of the range. Experimental: computed in your browser from the area polygons, may be imprecise.",
+  "geos-ru": "Geolocated photos / videos. Day mode shows that day's; Range and Play show all within the range, older ones faded. Click a dot for details and source links.",
+  "geos-ua": "Geolocated photos / videos. Day mode shows that day's; Range and Play show all within the range, older ones faded. Click a dot for details and source links.",
+  "ref-rivers": "Drawn from zoom level 5 on; river names appear from zoom 9.",
+  "ref-rail": "Only drawn from zoom level 6 on: zoom in to see it.",
+  "ref-oblasts": "Oblast (region) borders; names are shown between zoom levels 5 and 9.",
+  "fort-trench": "Only drawn from zoom level 7 on: zoom in to see it. Static data: always the latest mapped set, no day-by-day history.",
+  "fort-tankditch": "Only drawn from zoom level 7 on: zoom in to see it. Static data: always the latest mapped set, no day-by-day history.",
+  "fort-dragonteeth": "Only drawn from zoom level 7 on: zoom in to see it. Static data: always the latest mapped set, no day-by-day history.",
+  "fort-other": "Only drawn from zoom level 7 on: zoom in to see it. Static data: always the latest mapped set, no day-by-day history."
+};
+
 /** Groups + rows (with legend symbol SVG snippets), shared with the screenshot legend. */
 export const LEGEND_GROUPS: GroupDef[] = [
   { id: 'units', name: 'Units', rows: [
@@ -74,10 +94,10 @@ export const LEGEND_GROUPS: GroupDef[] = [
     { id: 'tracks', label: 'Movement tracks', range: true },
   ] },
   { id: 'territory', name: 'Territory', rows: [
+    { id: 'frontline', label: 'Front line' },
     { id: 'areas-ru', label: 'Russian-held' },
     { id: 'areas-ua', label: 'Ukrainian gains' },
     { id: 'areas-other', label: 'Other areas' },
-    { id: 'frontline', label: 'Front line' },
     { id: 'changes', label: 'Territory change', range: true, experimental: true },
   ] },
   { id: 'geos', name: 'Geolocations', rows: [
@@ -95,7 +115,51 @@ export const LEGEND_GROUPS: GroupDef[] = [
     { id: 'fort-dragonteeth', label: "Dragon's teeth" },
     { id: 'fort-other', label: 'General' },
   ] },
-].map((g) => ({ ...g, rows: g.rows.map((r) => ({ ...r, sym: SYMBOLS[r.id] })) }));
+].map((g) => ({ ...g, rows: g.rows.map((r) => ({ ...r, sym: SYMBOLS[r.id], info: INFO[r.id] })) }));
+
+// ---- (?) info hovers: one shared floating tooltip (fixed position, so the scrolling panel can't clip it) ----
+let tip: HTMLDivElement | null = null;
+function showTip(anchor: HTMLElement, text: string): void {
+  if (!tip) {
+    tip = document.createElement('div');
+    tip.className = 'lc-tip';
+    tip.setAttribute('role', 'tooltip');
+    tip.id = 'lc-tip';
+    document.body.append(tip);
+  }
+  tip.textContent = text;
+  tip.hidden = false;
+  const r = anchor.getBoundingClientRect();
+  const w = tip.offsetWidth, h = tip.offsetHeight;
+  // prefer the right of the icon; flip left / clamp to the viewport
+  let x = r.right + 8;
+  if (x + w > innerWidth - 8) x = Math.max(8, r.left - w - 8);
+  const y = Math.min(Math.max(8, r.top + r.height / 2 - h / 2), innerHeight - h - 8);
+  tip.style.left = `${x}px`;
+  tip.style.top = `${y}px`;
+  anchor.setAttribute('aria-describedby', tip.id);
+}
+function hideTip(anchor?: HTMLElement): void {
+  if (tip) tip.hidden = true;
+  anchor?.removeAttribute('aria-describedby');
+}
+
+function infoButton(label: string, text: string): HTMLElement {
+  const b = document.createElement('span');
+  b.className = 'lc-info';
+  b.tabIndex = 0;
+  b.setAttribute('role', 'button');
+  b.setAttribute('aria-label', `About ${label}`);
+  b.textContent = '?';
+  b.addEventListener('mouseenter', () => showTip(b, text));
+  b.addEventListener('mouseleave', () => hideTip(b));
+  b.addEventListener('focus', () => showTip(b, text));
+  b.addEventListener('blur', () => hideTip(b));
+  // inside the row <label>: a click must not toggle the layer (touch: tap shows the text)
+  b.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); showTip(b, text); });
+  b.addEventListener('keydown', (e) => { if (e.key === 'Escape') { hideTip(b); b.blur(); } });
+  return b;
+}
 
 function loadCollapsed(): Set<string> {
   try {
@@ -209,9 +273,7 @@ export function createLayerControl(parent: HTMLElement, opts: LayerControlOption
           const tag = document.createElement('span');
           tag.className = 'lc-tag lc-exp';
           tag.textContent = 'exp.';
-          tag.title = 'Experimental: computed in the browser from the area polygons; may be imprecise';
           label.append(tag);
-          label.title = tag.title;
         }
         if (r.range) {
           const tag = document.createElement('span');
@@ -219,6 +281,7 @@ export function createLayerControl(parent: HTMLElement, opts: LayerControlOption
           tag.textContent = 'range';
           label.append(tag);
         }
+        if (r.info) label.append(infoButton(r.label, r.info));
         body.appendChild(label);
       }
 
