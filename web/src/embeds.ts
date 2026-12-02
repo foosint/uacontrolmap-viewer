@@ -8,6 +8,7 @@
 // Already-loaded X/Telegram embeds are NOT re-themed when the theme is toggled;
 // previews loaded afterwards pick up the new theme.
 import { currentTheme } from './theme';
+import { fmtDate } from './dates';
 
 export type Embed =
   | { kind: 'x'; id: string; url: string }
@@ -87,12 +88,119 @@ declare global { interface Window { twttr?: Twttr; bluesky?: { scan?: (root?: Pa
 // ---------- loaders: each fills `el`; resolves true when something rendered ---
 const dark = () => currentTheme() !== 'light';
 
-async function loadX(e: Extract<Embed, { kind: 'x' }>, el: HTMLElement): Promise<boolean> {
+/** Official X embed (widgets.js). Often blocked by tracking protection / ad blockers. */
+async function loadXOfficial(e: Extract<Embed, { kind: 'x' }>, el: HTMLElement): Promise<boolean> {
   await loadScript('https://platform.twitter.com/widgets.js');
   const w = window.twttr?.widgets;
   if (!w) return false;
   const node = await w.createTweet(e.id, el, { theme: dark() ? 'dark' : 'light', dnt: true, conversation: 'none', width: 300 });
   return !!node;
+}
+
+/** Resolve within `ms` or give up (false) — the inner promise keeps running but is ignored. */
+function within<T>(p: Promise<T>, ms: number, fallback: T): Promise<T> {
+  return new Promise((resolve) => {
+    const t = window.setTimeout(() => resolve(fallback), ms);
+    p.then((v) => { clearTimeout(t); resolve(v); }, () => { clearTimeout(t); resolve(fallback); });
+  });
+}
+
+interface FxTweet {
+  url: string; text: string; created_timestamp?: number;
+  author?: { name?: string; screen_name?: string; avatar_url?: string };
+  media?: { photos?: { url: string }[]; videos?: { thumbnail_url?: string; url?: string }[] };
+}
+
+const el2 = <K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string) => {
+  const n = document.createElement(tag);
+  if (cls) n.className = cls;
+  if (text !== undefined) n.textContent = text;
+  return n;
+};
+
+/** Text with clickable http(s) links — built from DOM nodes (never innerHTML of untrusted text). */
+function linkified(text: string): DocumentFragment {
+  const f = document.createDocumentFragment();
+  const re = /https?:\/\/[^\s]+/g;
+  let last = 0;
+  for (const m of text.matchAll(re)) {
+    f.append(text.slice(last, m.index));
+    const a = el2('a', undefined, m[0].length > 40 ? m[0].slice(0, 38) + '…' : m[0]);
+    a.href = m[0]; a.target = '_blank'; a.rel = 'noopener noreferrer';
+    f.append(a);
+    last = (m.index ?? 0) + m[0].length;
+  }
+  f.append(text.slice(last));
+  return f;
+}
+
+/**
+ * Fallback X preview: our own card rendered from the FxTwitter API (api.fxtwitter.com, CORS-enabled,
+ * not on tracker lists). Only requested after the user asked for a preview.
+ */
+async function loadXCard(e: Extract<Embed, { kind: 'x' }>, el: HTMLElement): Promise<boolean> {
+  const r = await fetch(`https://api.fxtwitter.com/status/${e.id}`, { referrerPolicy: 'no-referrer' });
+  if (!r.ok) return false;
+  const j = await r.json() as { code?: number; tweet?: FxTweet };
+  const t = j.tweet;
+  if (!t || typeof t.text !== 'string') return false;
+  const card = el2('div', 'emb-xcard');
+  const head = el2('div', 'xc-head');
+  if (t.author?.avatar_url && /^https:\/\/pbs\.twimg\.com\//.test(t.author.avatar_url)) {
+    const img = el2('img', 'xc-avatar');
+    img.src = t.author.avatar_url; img.alt = ''; img.loading = 'lazy'; img.referrerPolicy = 'no-referrer';
+    head.append(img);
+  }
+  const who = el2('div', 'xc-who');
+  who.append(el2('b', undefined, t.author?.name ?? ''), el2('span', 'xc-handle', t.author?.screen_name ? `@${t.author.screen_name}` : ''));
+  head.append(who);
+  if (t.created_timestamp) head.append(el2('span', 'xc-date', fmtDate(Math.floor(t.created_timestamp / 86400))));
+  const body = el2('div', 'xc-text');
+  body.append(linkified(t.text));
+  card.append(head, body);
+  const imgs = [
+    ...(t.media?.photos ?? []).map((ph) => ph.url),
+    ...(t.media?.videos ?? []).map((v) => v.thumbnail_url).filter((u): u is string => !!u),
+  ].filter((u) => /^https:\/\/(pbs|video)\.twimg\.com\//.test(u)).slice(0, 4);
+  if (imgs.length) {
+    const g = el2('div', `xc-media n${imgs.length}`);
+    for (const u of imgs) {
+      const a = el2('a');
+      a.href = t.url; a.target = '_blank'; a.rel = 'noopener noreferrer';
+      const img = el2('img');
+      img.src = u.replace(/\?name=orig$/, '?name=small'); img.alt = ''; img.loading = 'lazy'; img.referrerPolicy = 'no-referrer';
+      a.append(img);
+      g.append(a);
+    }
+    card.append(g);
+    if (t.media?.videos?.length) card.append(el2('div', 'xc-note', '▶ contains video — open on X to play'));
+  }
+  const foot = el2('div', 'xc-foot');
+  const open = el2('a', undefined, 'Open on X');
+  open.href = e.url; open.target = '_blank'; open.rel = 'noopener noreferrer';
+  foot.append(el2('span', undefined, 'via FxTwitter · '), open);
+  card.append(foot);
+  el.replaceChildren(card);
+  return true;
+}
+
+/**
+ * X preview: try the official embed first (short timeout — it is frequently blocked by browser
+ * tracking protection / ad blockers, which made every X preview fail); fall back to a card from the
+ * FxTwitter API.
+ */
+const X_BLOCKED_KEY = 'uacm.embeds.xOfficialBlocked';
+async function loadX(e: Extract<Embed, { kind: 'x' }>, el: HTMLElement): Promise<boolean> {
+  // once the official widget failed in this session (blocked), go straight to the card
+  let blocked = false;
+  try { blocked = sessionStorage.getItem(X_BLOCKED_KEY) === '1'; } catch { /* storage unavailable */ }
+  if (!blocked) {
+    const official = await within(loadXOfficial(e, el).catch(() => false), 3500, false);
+    if (official && el.querySelector('iframe')) return true;
+    if (!window.twttr?.widgets) { try { sessionStorage.setItem(X_BLOCKED_KEY, '1'); } catch { /* ignore */ } }
+  }
+  el.replaceChildren();
+  return loadXCard(e, el);
 }
 
 /** Resolves true as soon as a widget iframe shows up inside `el`, false if `el` is detached. */

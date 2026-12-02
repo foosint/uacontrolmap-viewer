@@ -699,3 +699,17 @@ button, .maplibregl-ctrl-group button {
 /* colour swatches: always show their edge (black swatch on dark palette) */
 :root:root .tl-swatch { box-shadow: inset 0 0 0 1px rgba(0,0,0,.25); }
 :root:root[data-theme="dark"] .tl-swatch { box-shadow: inset 0 0 0 1px rgba(255,255,255,.45); }
+
+/* X/Twitter fallback card (FxTwitter) */
+.emb-xcard { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; background: var(--bg); font-size: 12.5px; line-height: 1.4; max-width: 100%; }
+.emb-xcard .xc-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.emb-xcard .xc-avatar { width: 28px; height: 28px; border-radius: 50%; flex: none; }
+.emb-xcard .xc-who { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.emb-xcard .xc-who b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.emb-xcard .xc-handle, .emb-xcard .xc-date, .emb-xcard .xc-foot, .emb-xcard .xc-note { color: var(--muted); font-size: 11.5px; }
+.emb-xcard .xc-text { white-space: pre-wrap; word-break: break-word; }
+.emb-xcard .xc-media { display: grid; gap: 2px; margin-top: 6px; border-radius: 6px; overflow: hidden; }
+.emb-xcard .xc-media.n2, .emb-xcard .xc-media.n3, .emb-xcard .xc-media.n4 { grid-template-columns: 1fr 1fr; }
+.emb-xcard .xc-media img { display: block; width: 100%; height: 100%; max-height: 220px; object-fit: cover; }
+.emb-xcard .xc-note { margin-top: 4px; }
+.emb-xcard .xc-foot { margin-top: 6px; }
