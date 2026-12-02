@@ -1,0 +1,32 @@
+/* Screenshot / export control + dialog */
+.sh-btn { display: flex; align-items: center; justify-content: center; color: var(--fg); }
+.sh-btn[aria-expanded="true"] { background: var(--active-bg); color: var(--accent); }
+
+.sh-dialog {
+  position: fixed; z-index: 20; top: 10px; right: 58px; width: 304px; max-width: calc(100vw - 72px);
+  max-height: calc(100vh - 20px); overflow-y: auto;
+  background: var(--bg); color: var(--fg); border: 1px solid var(--border); border-radius: var(--radius);
+  box-shadow: 0 2px 12px var(--shadow-strong); padding: 10px 12px 12px; font-size: 12.5px;
+}
+.sh-dialog[hidden] { display: none; }
+.sh-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.sh-head h2 { margin: 0; font-size: 13px; font-weight: 600; }
+.sh-x { padding: 0 7px; line-height: 20px; font-size: 16px; border: 0; background: transparent; color: var(--muted); }
+.sh-field { display: flex; flex-direction: column; gap: 2px; margin-bottom: 6px; }
+.sh-field > span, .sh-row > span { font-size: 11px; color: var(--muted); }
+.sh-dialog input[type='text'], .sh-dialog select {
+  width: 100%; border: 1px solid var(--border); border-radius: 4px; padding: 3px 6px; background: var(--input-bg); color: var(--fg);
+}
+.sh-checks { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 8px; margin: 8px 0; }
+.sh-checks label { display: flex; align-items: center; gap: 6px; cursor: pointer; white-space: nowrap; }
+.sh-checks input { margin: 0; }
+.sh-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 8px; }
+.sh-row label { display: flex; flex-direction: column; gap: 2px; }
+.sh-actions { display: flex; gap: 6px; }
+.sh-actions button { flex: 1; font-size: 12.5px; padding: 5px 8px; }
+.sh-actions .sh-primary { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
+.sh-actions .sh-primary:hover:not(:disabled) { background: var(--accent); filter: brightness(1.1); }
+.sh-status { min-height: 16px; margin-top: 8px; font-size: 11.5px; color: var(--muted); }
+.sh-status.sh-err { color: var(--pressed-fg); }
+.sh-dialog :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.sh-dialog[aria-busy="true"] .sh-status { color: var(--fg); }

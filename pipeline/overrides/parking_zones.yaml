@@ -1,0 +1,12 @@
+# Areas where the source map "parks" units whose current position is unknown
+# or that may no longer be active (boxes of symbols in open water).
+# Positions inside these boxes are flagged as `parked`: the viewer fades them,
+# lets you hide them, and leaves them out of track lines.
+# Box = [min_lon, min_lat, max_lon, max_lat]. Measured from the data (2026-12).
+zones:
+  - name: West Black Sea (UA)
+    box: [29.3, 42.8, 31.0, 43.7]
+  - name: East Black Sea (RU)
+    box: [37.6, 42.8, 39.3, 43.7]
+  - name: Sea of Azov
+    box: [35.5, 45.65, 37.8, 46.45]

@@ -1,0 +1,15 @@
+.ctx-menu {
+  position: absolute; z-index: 20; min-width: 190px; padding: 4px 0;
+  background: var(--bg, #fff); color: var(--fg, #1c2330);
+  border: 1px solid var(--border, #d0d5dd); border-radius: var(--radius, 6px);
+  box-shadow: 0 4px 14px var(--shadow-strong, rgba(16, 24, 40, 0.25));
+  font: 13px/1.3 system-ui, sans-serif;
+}
+.ctx-menu[hidden] { display: none; }
+.ctx-menu button {
+  display: flex; justify-content: space-between; gap: 12px; width: 100%;
+  padding: 6px 12px; border: 0; background: transparent; color: inherit;
+  font: inherit; text-align: left; cursor: pointer;
+}
+.ctx-menu button:hover, .ctx-menu button:focus-visible { background: var(--hover-bg, #e4e7ec); outline: none; }
+.ctx-hint { color: var(--muted, #667085); font-size: 11px; }

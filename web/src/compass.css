@@ -1,0 +1,31 @@
+/* Compass rose docked top-left (right of the sidebar or its ☰ toggle); rotates with the map */
+.compass-hud {
+  position: absolute; z-index: 4; top: 10px; left: 56px; cursor: pointer;
+  border-radius: 50%; line-height: 0;
+}
+body.sb-open .compass-hud { left: calc(var(--sb-w, 320px) + 12px); }
+@media (max-width: 699px) { body.sb-open .compass-hud { left: 56px; } }
+.compass-rose { display: block; overflow: visible; transition: transform 0.08s linear; }
+.compass-rose .cr-ring { fill: none; stroke: var(--fg, #1c2330); stroke-width: 1.2; opacity: 0.75; }
+.compass-rose .cr-face { fill: var(--bg, #fff); fill-opacity: 0.55; }
+.compass-rose .cr-inner { stroke-width: 0.8; opacity: 0.35; }
+.compass-rose .cr-tick { stroke: var(--fg, #1c2330); stroke-width: 0.8; opacity: 0.65; }
+.compass-rose .cr-major { stroke-width: 1.3; opacity: 0.9; }
+.compass-rose .cr-label {
+  fill: var(--fg, #1c2330); font: 600 9px system-ui, sans-serif;
+  paint-order: stroke; stroke: var(--bg, #fff); stroke-width: 2.5px; stroke-linejoin: round;
+}
+.compass-rose .cr-card { font-size: 12px; font-weight: 700; }
+.compass-rose .cr-north { fill: #d32f2f; }
+.compass-rose .cr-cross { stroke: var(--fg, #1c2330); stroke-width: 0.6; stroke-dasharray: 2 3; opacity: 0.4; }
+.compass-rose .cr-needle { fill: #d32f2f; opacity: 0.85; }
+.compass-rose .cr-center { fill: var(--fg, #1c2330); }
+.compass-hud:hover .cr-face { fill-opacity: 0.8; }
+.compass-readout {
+  position: absolute; left: 50%; bottom: -16px; transform: translateX(-50%);
+  font: 600 11px/1 system-ui, sans-serif; color: var(--fg, #1c2330);
+  background: var(--bg, #fff); border: 1px solid var(--border, #d0d5dd); border-radius: 3px; padding: 2px 4px;
+}
+.compass-readout[hidden] { display: none; }
+.compass-ctrl button[aria-pressed="true"] { background: var(--active-bg, #eef2fb); color: var(--accent, #2455c3); }
+.compass-ctrl button svg { display: block; margin: auto; }

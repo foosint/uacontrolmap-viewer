@@ -1,0 +1,118 @@
+/* Map tools control: mirrors the basemap menu styling, themed via the app's CSS variables. */
+.tl-ctrl { position: relative; }
+.tl-btn { display: flex; align-items: center; justify-content: center; color: var(--fg, #1c2330); }
+.tl-btn.is-active { background: var(--active-bg, #eef2fb); color: var(--accent, #2455c3); }
+.tl-menu {
+  position: absolute; top: 0; right: calc(100% + 6px); width: 232px; padding: 6px;
+  display: flex; flex-direction: column; gap: 4px; z-index: 5;
+  background: var(--bg, #fff); color: var(--fg, #1c2330);
+  border: 1px solid var(--border, #d0d5dd); border-radius: var(--radius, 6px);
+  box-shadow: 0 2px 8px var(--shadow-strong, rgba(16, 24, 40, 0.25));
+  font-size: 13px;
+}
+.tl-menu[hidden] { display: none; }
+.tl-ctrl .tl-menu .tl-tool, .tl-ctrl .tl-menu .tl-action {
+  box-sizing: border-box; height: auto; float: none; margin: 0; 
+  font: inherit; font-size: 13px; color: inherit; cursor: pointer; text-align: left;
+  display: flex; align-items: center; gap: 8px; padding: 5px 8px; width: 100%;
+  background: var(--btn-bg, #f2f4f7); border: 1px solid var(--border, #d0d5dd); border-radius: 4px;
+}
+.tl-ctrl .tl-menu .tl-tool:hover, .tl-ctrl .tl-menu .tl-action:hover { background: var(--hover-bg, #e4e7ec); }
+.tl-ctrl .tl-menu .tl-tool[aria-pressed="true"] {
+  background: var(--active-bg, #eef2fb); border-color: var(--accent, #2455c3); color: var(--accent, #2455c3);
+}
+.tl-ctrl .tl-menu .tl-tool svg { flex: none; }
+.tl-ctrl .tl-menu .tl-action { font-size: 12px; padding: 3px 8px; }
+.tl-ctrl .tl-menu .tl-actions { display: flex; flex-direction: column; gap: 4px; margin-top: 2px; padding-top: 6px; border-top: 1px solid var(--border-soft, #eaecf0); }
+.tl-hint { font-size: 11.5px; line-height: 1.35; color: var(--muted, #667085); padding: 2px 2px 0; }
+.tl-status { font-size: 11.5px; color: var(--muted, #667085); }
+.tl-opts { display: flex; flex-direction: column; gap: 6px; padding: 2px 0; }
+.tl-row { display: flex; gap: 6px; }
+.tl-ctrl .tl-menu .tl-swatch {
+  box-sizing: border-box; width: 24px; height: 24px; padding: 0; margin: 0; cursor: pointer; border-radius: 50%;
+  border: 2px solid var(--bg, #fff); box-shadow: 0 0 0 1px var(--border, #d0d5dd);
+}
+.tl-ctrl .tl-menu .tl-swatch[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--accent, #2455c3); }
+.tl-ctrl .tl-menu .tl-width {
+  box-sizing: border-box; flex: 1; width: auto; height: 24px; margin: 0; padding: 0 8px; cursor: pointer; display: flex; align-items: center;
+  background: var(--btn-bg, #f2f4f7); border: 1px solid var(--border, #d0d5dd); border-radius: 4px;
+}
+.tl-ctrl .tl-menu .tl-width span { display: block; width: 100%; background: var(--fg, #1c2330); border-radius: 2px; }
+.tl-ctrl .tl-menu .tl-width[aria-pressed="true"] { border-color: var(--accent, #2455c3); background: var(--active-bg, #eef2fb); }
+
+/* Measurement labels (MapLibre markers) */
+.tl-label {
+  width: max-content;
+  pointer-events: none; white-space: nowrap; font: 600 11px/1.2 system-ui, sans-serif;
+  padding: 1px 5px; border-radius: 3px; color: var(--fg, #1c2330);
+  background: var(--bg, #fff); border: 1px solid var(--border, rgba(0, 0, 0, 0.25));
+  box-shadow: 0 1px 2px var(--shadow, rgba(0, 0, 0, 0.2));
+}
+.tl-label-total { background: var(--note-bg, #fff3e0); color: var(--note-fg, #5d4037); border-color: var(--note-border, #e65100); }
+.tl-label-x {
+  pointer-events: auto; cursor: pointer; margin-left: 5px; padding: 0 3px; border: 0; border-radius: 2px;
+  background: transparent; color: var(--pressed-fg, #8a2b00); font: 700 12px/1 system-ui, sans-serif;
+}
+.tl-label-x:hover { background: #e65100; color: #fff; }
+
+/* Palette: compact, scrollable, tool grid */
+.tl-menu { width: 264px; max-height: min(78vh, 640px); overflow-y: auto; }
+.tl-tools { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+.tl-ctrl .tl-menu .tl-tools .tl-tool { padding: 5px 6px; gap: 6px; font-size: 12px; }
+.tl-ctrl .tl-menu .tl-delete { justify-content: center; color: var(--pressed-fg, #8a2b00); border-color: var(--note-border, #e65100); }
+.tl-ctrl .tl-menu .tl-width { font: 600 12px system-ui, sans-serif; color: inherit; justify-content: center; }
+
+/* Drawings list */
+.tl-list { border-top: 1px solid var(--border-soft, #eaecf0); padding-top: 4px; }
+.tl-list-head { display: flex; align-items: center; gap: 4px; }
+.tl-ctrl .tl-menu .tl-list-toggle {
+  flex: 1; display: flex; align-items: center; gap: 4px; width: auto; height: auto; margin: 0; padding: 2px 2px;
+  font: 600 12px system-ui, sans-serif; color: inherit; background: transparent; border: 0; cursor: pointer; text-align: left;
+}
+.tl-list-toggle svg { transition: transform 0.12s; transform: rotate(90deg); }
+.tl-list.is-collapsed .tl-list-toggle svg { transform: none; }
+.tl-ctrl .tl-menu .tl-icon-btn {
+  box-sizing: border-box; width: 22px; height: 22px; flex: none; margin: 0; padding: 0; cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center; color: inherit;
+  background: transparent; border: 0; border-radius: 4px;
+}
+.tl-ctrl .tl-menu .tl-icon-btn:hover { background: var(--hover-bg, #e4e7ec); }
+.tl-list-body { max-height: 150px; overflow-y: auto; display: flex; flex-direction: column; gap: 1px; margin-top: 2px; }
+.tl-list-empty { font-size: 11.5px; color: var(--muted, #667085); padding: 2px 4px; }
+.tl-row-item { display: flex; align-items: center; gap: 2px; padding: 0 2px; border-radius: 4px; cursor: pointer; border: 1px solid transparent; }
+.tl-row-item:hover { background: var(--hover-bg, #e4e7ec); }
+.tl-row-item.is-selected { background: var(--active-bg, #eef2fb); border-color: var(--accent, #2455c3); }
+.tl-row-item.is-hidden .tl-row-name, .tl-row-item.is-hidden .tl-row-glyph { opacity: 0.45; }
+.tl-row-glyph { width: 16px; text-align: center; flex: none; font-weight: 700; }
+.tl-row-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; padding: 2px 3px; }
+.tl-ctrl .tl-menu .tl-row-input { box-sizing: border-box; width: 100%; font: inherit; font-size: 12px; padding: 1px 3px; margin: 0; height: 20px; }
+
+/* Edit handles (MapLibre markers): white fill, dark ring, shadow so they read on light, dark and satellite basemaps */
+.tl-handle { width: 30px; height: 30px; display: flex; align-items: center; justify-content: center; cursor: grab; touch-action: none; }
+.tl-handle:active { cursor: grabbing; }
+.tl-handle span { box-sizing: border-box; display: flex; align-items: center; justify-content: center; width: 16px; height: 16px; background: #fff; border: 2.5px solid #1c2330; border-radius: 50%; box-shadow: 0 0 0 2px #fff, 0 2px 6px rgba(0, 0, 0, 0.6); }
+.tl-handle:hover span { background: #fff3c4; }
+.tl-handle-diamond span { border-radius: 3px; transform: rotate(45deg); background: #ffd54f; width: 15px; height: 15px; }
+.tl-handle-move span { width: 24px; height: 24px; border-radius: 50%; background: #1c2330; border: 2px solid #fff; box-shadow: 0 0 0 1.5px #1c2330, 0 2px 6px rgba(0, 0, 0, 0.6); }
+.tl-handle-radius span { background: #2f80ff; border-color: #fff; box-shadow: 0 0 0 2px #1c2330, 0 2px 6px rgba(0, 0, 0, 0.6); width: 18px; height: 18px; }
+
+/* Option widgets */
+.tl-ctrl .tl-menu .tl-toggle {
+  box-sizing: border-box; flex: 1; width: auto; height: 24px; margin: 0; padding: 0 6px; cursor: pointer; font: 600 12px system-ui, sans-serif; color: inherit;
+  background: var(--btn-bg, #f2f4f7); border: 1px solid var(--border, #d0d5dd); border-radius: 4px;
+}
+.tl-ctrl .tl-menu .tl-toggle[aria-pressed="true"] { border-color: var(--accent, #2455c3); background: var(--active-bg, #eef2fb); color: var(--accent, #2455c3); }
+.tl-icons { flex-wrap: wrap; gap: 4px; }
+.tl-ctrl .tl-menu .tl-icon {
+  box-sizing: border-box; width: 28px; height: 28px; margin: 0; padding: 0; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; color: inherit;
+  background: var(--btn-bg, #f2f4f7); border: 1px solid var(--border, #d0d5dd); border-radius: 4px;
+}
+.tl-ctrl .tl-menu .tl-icon[aria-pressed="true"] { border-color: var(--accent, #2455c3); background: var(--active-bg, #eef2fb); }
+.tl-ctrl .tl-menu .tl-label-input { box-sizing: border-box; width: 100%; height: 26px; margin: 0; padding: 0 6px; font: inherit; font-size: 12px; }
+
+/* Inline text input */
+.tl-textbox textarea {
+  box-sizing: content-box; min-width: 90px; max-width: 320px; resize: none; overflow: hidden; margin: 0; padding: 2px 4px;
+  font-family: system-ui, sans-serif; font-weight: 700; line-height: 1.25; field-sizing: content;
+  background: rgba(255, 255, 255, 0.92); border: 2px solid #2f80ff; border-radius: 3px; outline: none;
+}

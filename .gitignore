@@ -1,0 +1,15 @@
+# Python-generated files
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+
+# Virtual environments
+.venv
+
+# pipeline outputs (persisted on the orphan `data` branch, not on main)
+/data/
+/state/
+/.cache/

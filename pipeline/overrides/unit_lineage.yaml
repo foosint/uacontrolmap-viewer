@@ -1,0 +1,15 @@
+# Manual unit lineage. Units are linked automatically when they share a
+# military unit number (в/ч / А-number) and never appear on the same day.
+# Use this file for renames/reorganisations the data can't link by itself.
+#
+# aliases:
+#   - side: ru                      # ru | ua
+#     key: ru-example-brigade       # optional stable id (used in URLs/search)
+#     names:                        # every name the unit appeared under
+#       - 123rd Example Regiment
+#       - 123rd Example Brigade
+#
+# ignore_numbers:                   # numbers that must never be used for linking
+#   - "00000"
+aliases: []
+ignore_numbers: []

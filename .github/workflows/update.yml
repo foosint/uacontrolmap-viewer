@@ -1,0 +1,128 @@
+name: Update data and deploy
+
+on:
+  schedule:
+    - cron: "17 * * * *" # hourly, minute 17
+  workflow_dispatch:
+    inputs:
+      full:
+        description: "Reprocess every KMZ from scratch (--full)"
+        type: boolean
+        default: false
+  push:
+    branches: [main]
+
+permissions:
+  contents: write # push the `data` branch
+  pages: write
+  id-token: write
+
+# One run at a time; never cancel a run that is half-way through publishing.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      # The `data` branch is an orphan branch holding data/ and state/ at its
+      # root. On the very first run it does not exist yet: start empty.
+      - name: Restore data/ and state/ from the `data` branch
+        run: |
+          if git fetch --depth=1 origin data; then
+            git archive FETCH_HEAD | tar -x
+          else
+            echo "No data branch yet, starting empty"
+          fi
+          mkdir -p data state
+
+      - name: Fingerprint data before update
+        id: before
+        run: |
+          echo "data=$(find data -type f | sort | xargs -r sha256sum | sha256sum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          echo "all=$(find data state -type f | sort | xargs -r sha256sum | sha256sum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run pipeline
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }} # higher GitHub API rate limit
+          FULL: ${{ inputs.full }}
+        run: |
+          args=(--no-cache) # the KMZ cache is not worth persisting in CI
+          if [ "$FULL" = "true" ]; then args+=(--full); fi
+          uv run uacm update "${args[@]}"
+
+      - name: Detect changes
+        id: after
+        run: |
+          data=$(find data -type f | sort | xargs -r sha256sum | sha256sum | cut -d' ' -f1)
+          all=$(find data state -type f | sort | xargs -r sha256sum | sha256sum | cut -d' ' -f1)
+          [ "$data" != "${{ steps.before.outputs.data }}" ] && echo "data_changed=true" >> "$GITHUB_OUTPUT" || echo "data_changed=false" >> "$GITHUB_OUTPUT"
+          [ "$all" != "${{ steps.before.outputs.all }}" ] && echo "any_changed=true" >> "$GITHUB_OUTPUT" || echo "any_changed=false" >> "$GITHUB_OUTPUT"
+
+      # Single orphan commit, force-pushed: the branch never accumulates history.
+      - name: Publish data/ and state/ to the `data` branch
+        if: steps.after.outputs.any_changed == 'true'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          pub="$RUNNER_TEMP/pub"
+          rm -rf "$pub" && mkdir -p "$pub"
+          cp -r data state "$pub/"
+          cd "$pub"
+          git init -q -b data
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -q -m "Data snapshot $(date -u +%Y-%m-%dT%H:%MZ)"
+          git push --force "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" data
+
+      # Scheduled runs with no new data have nothing new to deploy.
+      - name: Decide whether to deploy
+        id: gate
+        run: |
+          if [ "${{ github.event_name }}" = "schedule" ] && [ "${{ steps.after.outputs.data_changed }}" != "true" ]; then
+            echo "deploy=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "deploy=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/setup-node@v4
+        if: steps.gate.outputs.deploy == 'true'
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Build viewer
+        if: steps.gate.outputs.deploy == 'true'
+        working-directory: web
+        run: |
+          npm ci
+          npm run build
+
+      - name: Add data to site
+        if: steps.gate.outputs.deploy == 'true'
+        run: cp -r data web/dist/data
+
+      - uses: actions/configure-pages@v5
+        if: steps.gate.outputs.deploy == 'true'
+
+      - uses: actions/upload-pages-artifact@v3
+        if: steps.gate.outputs.deploy == 'true'
+        with:
+          path: web/dist
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        if: steps.gate.outputs.deploy == 'true'
+        uses: actions/deploy-pages@v4
