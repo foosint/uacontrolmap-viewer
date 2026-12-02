@@ -17,6 +17,8 @@ export interface ContextMenuOptions {
   /** Return false to suppress the menu (e.g. while a drawing tool is active). */
   enabled?: () => boolean;
   items: (e: maplibregl.MapMouseEvent) => MenuItem[];
+  /** Menu for a feature under the cursor (first match in featureLayers); null/empty = no menu. */
+  featureItems?: (f: maplibregl.MapGeoJSONFeature, e: maplibregl.MapMouseEvent) => MenuItem[] | null;
 }
 
 export function createContextMenu(map: maplibregl.Map, opts: ContextMenuOptions): void {
@@ -32,10 +34,18 @@ export function createContextMenu(map: maplibregl.Map, opts: ContextMenuOptions)
     e.preventDefault();
     if (opts.enabled && !opts.enabled()) return close();
     const layers = opts.featureLayers.filter((id) => map.getLayer(id));
-    if (layers.length && map.queryRenderedFeatures(e.point, { layers }).length) return close();
+    const hits = layers.length ? map.queryRenderedFeatures(e.point, { layers }) : [];
+    let items: MenuItem[];
+    if (hits.length) {
+      // priority = order of featureLayers (e.g. a unit beats a track dot drawn at the same spot)
+      const best = layers.map((id) => hits.find((f) => f.layer.id === id)).find((f) => f !== undefined) ?? hits[0];
+      const fi = opts.featureItems?.(best, e);
+      if (!fi || !fi.length) return close();
+      items = fi;
+    } else items = opts.items(e);
 
     menu.replaceChildren();
-    for (const item of opts.items(e)) {
+    for (const item of items) {
       const b = document.createElement('button');
       b.type = 'button';
       b.setAttribute('role', 'menuitem');

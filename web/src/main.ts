@@ -16,6 +16,7 @@ import { densify, densifyLine } from './geodesic';
 import { createLayerControl, type LayerControl } from './ui/layerControl';
 import { createSearch } from './ui/search';
 import { createSidebar } from './ui/sidebar';
+import { createModal } from './ui/modal';
 import { BasemapControl, DEFAULT_BASEMAP, basemapById } from './basemaps';
 import { DataStore, dayToIso, isoToDay, type GeoRow } from './data';
 import { fmtDate, fmtMonth, fmtRange } from './dates';
@@ -121,15 +122,49 @@ map.addControl(new ScreenshotControl({
 createContextMenu(map, {
   featureLayers: ['units', 'geos', 'sel-pts'],
   enabled: () => !tools.isActive(),
+  // right-click on a unit symbol: track actions (moved here from the details panel)
+  featureItems: (f) => {
+    if (f.layer.id !== 'units') return null;
+    const uid = f.properties.uid as number;
+    const segs = store.unitSegments(uid).filter((x) => !x[4]);
+    const name = String(f.properties.name ?? 'Unit');
+    const tracked = showTrack && selectedUid === uid;
+    const items: { label: string; hint?: string; action: () => void }[] = [
+      { label: 'Details…', hint: name.length > 28 ? name.slice(0, 27) + '…' : name, action: () => selectUnit(uid) },
+    ];
+    if (segs.length > 1) {
+      items.push(
+        { label: tracked ? 'Hide track' : 'Show track', action: () => trackUnit(uid, !tracked) },
+        { label: 'Zoom to track', action: () => { trackUnit(uid, true); zoomToTrack(uid); } },
+      );
+    }
+    return items;
+  },
   items: (e) => {
     const { lng, lat } = e.lngLat;
     const coords = `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
-    return [
+    const items: { label: string; hint?: string; action: () => void }[] = [];
+    // a unit track is shown: offer to zoom to / hide it (only one unit track at a time)
+    const tracked = showTrack && selectedUid !== null ? selectedUid : null;
+    const rangeTracks = time.mode === 'range' && !off.has('tracks');
+    if (tracked !== null) {
+      const name = unitTitle(tracked);
+      const short = name.length > 26 ? name.slice(0, 25) + '…' : name;
+      items.push(
+        { label: 'Zoom to track', hint: short, action: () => zoomToTrack(tracked) },
+        { label: 'Hide track', hint: short, action: () => trackUnit(tracked, false) },
+      );
+    }
+    if (rangeTracks && tracked !== null) {
+      items.push({ label: 'Hide all tracks', hint: 'unit + movement tracks', action: () => { trackUnit(tracked, false); setToggle('tracks', false); layerCtl?.setLayers(TOGGLES.map((t) => ({ id: t.id, label: t.label, checked: !off.has(t.id) }))); } });
+    }
+    items.push(
       { label: 'Reset view', action: () => map.flyTo({ center: [36.5, 48.3], zoom: 6, bearing: 0, pitch: 0 }) },
       { label: 'Center map here', action: () => map.easeTo({ center: e.lngLat }) },
       { label: 'Copy coordinates', hint: coords, action: () => void navigator.clipboard?.writeText(coords) },
       { label: compass.isShown() ? 'Hide compass' : 'Show compass', action: () => compass.toggle() },
-    ];
+    );
+    return items;
   },
 });
 map.addControl(new maplibregl.NavigationControl({ visualizePitch: false }), 'top-right');
@@ -203,7 +238,6 @@ interface SelGeo { side: 'ru' | 'ua'; day: number; lon: number; lat: number; des
 let selectedGeo: SelGeo | null = null;
 let lastGeos: GeoRow[] = [];
 const geoFromRow = (g: GeoRow): SelGeo => ({ side: g[1] === 0 ? 'ru' : 'ua', day: g[0], lon: g[2], lat: g[3], desc: String(g[4] ?? '') });
-const sameGeo = (a: SelGeo, b: SelGeo) => a.day === b.day && a.side === b.side && a.lon === b.lon && a.lat === b.lat && a.desc === b.desc;
 function updateSelectedGeo() {
   layers.set('selgeo', {
     type: 'FeatureCollection',
@@ -296,7 +330,14 @@ let showTrack = false;
 function setShowTrack(on: boolean) {
   showTrack = on;
   updateSelectedTrack();
-  renderDetails(); // update the toggle button label
+}
+
+/** Show (or hide) the track of a unit — from the unit's right-click menu. */
+function trackUnit(uid: number, on: boolean) {
+  selectedUid = uid;
+  setShowTrack(on);
+  if (!on && !unitModal.isOpen()) { selectedUid = null; updateSelectedTrack(); }
+  if (unitModal.isOpen()) renderDetails();
 }
 
 /** Centre on the unit's position for the displayed day (or its latest known one). */
@@ -309,52 +350,108 @@ function flyToUnit(uid: number) {
 
 function selectUnit(uid: number, fly = false) {
   popup.remove();
-  selectedGeo = null;
-  updateSelectedGeo();
+  if (geoModal.isOpen()) geoModal.close();
+  if (unitModal.isOpen() && selectedUid !== uid) resetUnitDetails();
   selectedUid = uid;
   renderDetails();
   updateSelectedTrack();
   if (fly) (showTrack ? zoomToTrack(uid) : flyToUnit(uid));
 }
 
+/** Geolocation details open in a modal dialog (units keep using the sidebar). */
+const geoModal = createModal(() => { selectedGeo = null; updateSelectedGeo(); });
+const geoTop = document.createElement('div');
+const geoEmb = document.createElement('div');
+geoEmb.className = 'pp-part';
+
 function selectGeo(g: SelGeo) {
   popup.remove();
-  selectedUid = null;
-  updateSelectedTrack();
   selectedGeo = g;
   updateSelectedGeo();
-  renderDetails();
+  geoTop.innerHTML = geoDetailsHtml(g);
+  const embeds = findEmbeds(g.desc);
+  renderEmbedBlock(geoEmb, embeds);
+  geoModal.body.replaceChildren(geoTop, geoEmb);
+  if (embeds.some((e) => e.kind === 'x')) geoModal.body.append(blockerNote());
+  geoModal.open(`${g.side === 'ru' ? 'RU' : 'UA'} position · ${fmtDate(g.day)}`);
 }
 
+/** Hint for X previews: browser tracking protection / ad blockers often block parts of them. */
+function blockerNote(): HTMLElement {
+  const n = document.createElement('div');
+  n.className = 'pp-blocknote';
+  n.innerHTML = '<b>X previews incomplete?</b> Your browser’s tracking protection or an ad blocker may block '
+    + 'X/Twitter content (embedded posts, profile pictures, images). '
+    + '<b>Firefox:</b> click the shield icon left of the address bar and turn off <i>Enhanced Tracking Protection</i> for this site. '
+    + 'Other browsers / ad blockers: allow this site, or use <i>Open on X</i>.';
+  return n;
+}
+
+geoModal.body.addEventListener('click', (e) => {
+  const copyBtn = (e.target as Element).closest('.pp-copy');
+  if (!copyBtn || !selectedGeo) return;
+  const text = `${selectedGeo.lat.toFixed(5)}, ${selectedGeo.lon.toFixed(5)}`;
+  navigator.clipboard.writeText(text).then(
+    () => { copyBtn.textContent = 'Copied'; setTimeout(() => { copyBtn.textContent = 'Copy coordinates'; }, 1500); },
+    () => { copyBtn.textContent = 'Copy failed'; },
+  );
+});
+
+/** Clear the selected unit (dialog + track) and close a geolocation dialog. */
 function clearSelection() {
   selectedUid = null;
-  selectedGeo = null;
-  sidebar.hideDetails();
+  if (unitModal.isOpen()) unitModal.close();
   updateSelectedTrack();
-  updateSelectedGeo();
+  if (geoModal.isOpen()) geoModal.close();
 }
 
-/** Render the selected unit into the sidebar Details section (depends on the displayed day). */
+/**
+ * Unit details open in a modal dialog (like geolocations). Closing it keeps the unit's track if
+ * the track is shown (toggled via the unit's right-click menu); otherwise the selection ends.
+ */
+const unitModal = createModal(() => {
+  resetUnitDetails();
+  if (!showTrack) { selectedUid = null; updateSelectedTrack(); }
+});
 const detTop = document.createElement('div');
 const detEmb = document.createElement('div');
 const detBot = document.createElement('div');
+const detNote = document.createElement('div');
 detEmb.className = 'pp-part'; detBot.className = 'pp-part';
-sidebar.detailsBody.append(detTop, detEmb, detBot);
 let lastTop = '', lastBot = '', lastEmbKey = '';
+/** Forget rendered parts (the dialog body is emptied on close / unit change). */
+function resetUnitDetails() {
+  lastTop = ''; lastBot = ''; lastEmbKey = '';
+  detTop.replaceChildren(); detEmb.replaceChildren(); detBot.replaceChildren(); detNote.replaceChildren();
+}
 
 /** Parts: html above the previews, raw description (for embeds), html below. Re-render of a part is skipped when
  *  unchanged, so loaded previews survive e.g. stepping days (the preview block is rebuilt only if its links change). */
 function renderDetails() {
-  let parts: { top: string; desc: string; bottom: string };
-  if (selectedUid !== null) parts = unitDetailsParts(selectedUid);
-  else if (selectedGeo) parts = { top: geoDetailsHtml(selectedGeo), desc: selectedGeo.desc, bottom: '' };
-  else return;
+  if (selectedUid === null) return;
+  const parts = unitDetailsParts(selectedUid);
+  const wasOpen = unitModal.isOpen();
+  if (!wasOpen) {
+    resetUnitDetails();
+    unitModal.body.replaceChildren(detTop, detEmb, detBot, detNote);
+  }
   if (parts.top !== lastTop) { detTop.innerHTML = parts.top; lastTop = parts.top; }
   const embeds = findEmbeds(parts.desc);
-  const key = (selectedUid !== null ? 'u' + selectedUid : 'g' + (selectedGeo ? `${selectedGeo.side}${selectedGeo.day}${selectedGeo.lon},${selectedGeo.lat}` : '')) + '|' + embeds.map((e) => e.url).join(' ');
-  if (key !== lastEmbKey) { renderEmbedBlock(detEmb, embeds); lastEmbKey = key; }
+  const key = 'u' + selectedUid + '|' + embeds.map((e) => e.url).join(' ');
+  if (key !== lastEmbKey) {
+    renderEmbedBlock(detEmb, embeds);
+    detNote.replaceChildren(...(embeds.some((e) => e.kind === 'x') ? [blockerNote()] : []));
+    lastEmbKey = key;
+  }
   if (parts.bottom !== lastBot) { detBot.innerHTML = parts.bottom; lastBot = parts.bottom; }
-  sidebar.showDetails();
+  const title = unitTitle(selectedUid);
+  if (wasOpen) unitModal.setTitle(title); else unitModal.open(title);
+}
+
+/** Dialog title: the unit's name on the shown day. */
+function unitTitle(uid: number): string {
+  const u = store.units[uid];
+  return store.period(u, isoToDay(shownIso(time)))[2];
 }
 
 /** Sidebar Stats: units and geolocations per side for the shown day / range (ignores layer toggles). */
@@ -634,40 +731,21 @@ async function render() {
   status.textContent = `${label}${snapped} · ${unitFeats.length} units · ${geoText}`;
   renderStats(range ? `${fmtRange(a, b)} (${b - a + 1} days)` : fmtDate(b), unitFeats, dayGeos);
   updateSelectedTrack();
-  if (selectedGeo && !geos.some((g) => sameGeo(geoFromRow(g), selectedGeo!))) clearSelection();
-  else if (selectedUid !== null || selectedGeo) renderDetails();
+  if (selectedUid !== null && unitModal.isOpen()) renderDetails();
   persist();
 }
 
 // ---------- popups -----------------------------------------------------------
 const popup = new maplibregl.Popup({ maxWidth: '340px', closeButton: true });
-sidebar.detailsBody.addEventListener('click', (e) => {
-  const t = e.target as Element;
-  const copyBtn = t.closest('.pp-copy');
-  if (copyBtn && selectedGeo) {
-    const text = `${selectedGeo.lat.toFixed(5)}, ${selectedGeo.lon.toFixed(5)}`;
-    navigator.clipboard.writeText(text).then(
-      () => { copyBtn.textContent = 'Copied'; setTimeout(() => { copyBtn.textContent = 'Copy coordinates'; }, 1500); },
-      () => { copyBtn.textContent = 'Copy failed'; },
-    );
-    return;
-  }
-  if (selectedUid === null) return;
-  if (t.closest('.pp-track')) setShowTrack(!showTrack);
-  if (t.closest('.pp-zoom')) {
-    if (!showTrack) setShowTrack(true); // zooming to a track implies showing it
-    zoomToTrack(selectedUid);
-  }
-});
 document.addEventListener('keydown', (e) => {
   // Escape closes an open basemap menu first; only a second Escape clears the selection
   if (tools.isActive()) return; // Esc belongs to the active drawing tool
-  if (e.key === 'Escape' && (selectedUid !== null || selectedGeo) && !(e.target instanceof HTMLInputElement)
+  if (e.key === 'Escape' && selectedUid !== null && !(e.target instanceof HTMLInputElement)
     && !document.querySelector('.bm-btn[aria-expanded="true"]')) clearSelection();
 });
 
 function geoDetailsHtml(g: SelGeo): string {
-  return `<div class="pp"><div class="pp-title">${g.side === 'ru' ? 'RU' : 'UA'} position</div>
+  return `<div class="pp">
     <div class="pp-meta">${fmtDate(g.day)} · ${g.lat.toFixed(5)}, ${g.lon.toFixed(5)}</div>
     <div class="pp-actions"><button type="button" class="pp-btn pp-copy">Copy coordinates</button></div>
     <div class="pp-desc">${richText(g.desc)}</div>`;
@@ -676,7 +754,6 @@ function geoDetailsHtml(g: SelGeo): string {
 function unitDetailsParts(uid: number): { top: string; desc: string; bottom: string } {
   const u = store.units[uid];
   const day = isoToDay(shownIso(time));
-  const [, , name] = store.period(u, day);
   const hist = u.p.length > 1
     ? `<div class="pp-sec">Name history <small>(track colours)</small></div><ul class="pp-hist">${u.p.map((p, i) =>
       `<li><span class="pp-sw" style="background:${PERIOD_COLORS[i % PERIOD_COLORS.length]}"></span><b>${esc(p[2])}</b><br><small>${fmtRange(p[0], p[1])}</small></li>`).join('')}</ul>`
@@ -689,12 +766,10 @@ function unitDetailsParts(uid: number): { top: string; desc: string; bottom: str
     ? `<div class="pp-parked">Position unknown / possibly inactive since ${fmtDate(curSeg[2])}`
       + `${lastReal ? ` · last known position on ${fmtDate(lastReal[3])}` : ''}</div>`
     : '';
-  const top = `<div class="pp"><div class="pp-title">${esc(name)}</div>
+  const top = `<div class="pp">
     <div class="pp-meta">${u.s.toUpperCase()}${u.no ? ` · unit no. ${esc(u.no)}` : ''} · ${segs.length} position${segs.length === 1 ? '' : 's'} on record
     </div>
-    ${segs.length > 1 ? `<div class="pp-actions">
-      <button type="button" class="pp-btn pp-track" aria-pressed="${showTrack}">${showTrack ? 'Hide track' : 'Show track'}</button>
-      <button type="button" class="pp-btn pp-zoom">Zoom to track</button></div>` : ''}${parkedNote}
+    ${segs.length > 1 ? '<div class="pp-hint">Right-click the unit on the map to show / zoom to its track.</div>' : ''}${parkedNote}
     ${u.d ? `<div class="pp-desc">${richText(u.d)}</div>` : ''}`;
   return { top, desc: u.d ?? '', bottom: hist };
 }

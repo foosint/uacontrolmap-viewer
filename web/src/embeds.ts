@@ -146,11 +146,15 @@ async function loadXCard(e: Extract<Embed, { kind: 'x' }>, el: HTMLElement): Pro
   if (!t || typeof t.text !== 'string') return false;
   const card = el2('div', 'emb-xcard');
   const head = el2('div', 'xc-head');
+  // avatar with a letter fallback: tracker/ad blockers often block pbs.twimg.com profile images
+  const initial = el2('span', 'xc-avatar xc-initial', (t.author?.name || t.author?.screen_name || '?').trim().charAt(0).toUpperCase());
   if (t.author?.avatar_url && /^https:\/\/pbs\.twimg\.com\//.test(t.author.avatar_url)) {
     const img = el2('img', 'xc-avatar');
-    img.src = t.author.avatar_url; img.alt = ''; img.loading = 'lazy'; img.referrerPolicy = 'no-referrer';
+    img.alt = ''; img.referrerPolicy = 'no-referrer';
+    img.onerror = () => img.replaceWith(initial);
+    img.src = t.author.avatar_url;
     head.append(img);
-  }
+  } else head.append(initial);
   const who = el2('div', 'xc-who');
   who.append(el2('b', undefined, t.author?.name ?? ''), el2('span', 'xc-handle', t.author?.screen_name ? `@${t.author.screen_name}` : ''));
   head.append(who);
@@ -172,6 +176,19 @@ async function loadXCard(e: Extract<Embed, { kind: 'x' }>, el: HTMLElement): Pro
       a.append(img);
       g.append(a);
     }
+    let failed = 0;
+    g.querySelectorAll('img').forEach((im) => {
+      im.onerror = () => {
+        im.parentElement?.remove();
+        if (++failed === imgs.length) {
+          const note = el2('div', 'xc-note', '');
+          const a = el2('a', undefined, 'open on X');
+          a.href = t.url; a.target = '_blank'; a.rel = 'noopener noreferrer';
+          note.append(`🖼 ${imgs.length} image${imgs.length > 1 ? 's' : ''} blocked by the browser — `, a);
+          g.replaceWith(note);
+        }
+      };
+    });
     card.append(g);
     if (t.media?.videos?.length) card.append(el2('div', 'xc-note', '▶ contains video — open on X to play'));
   }

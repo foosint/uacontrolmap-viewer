@@ -486,7 +486,10 @@ export class OverlayLayers {
       paint: { 'text-color': '#6d4c8d', 'text-halo-color': '#fff', 'text-halo-width': 1.4, 'text-opacity': 0.85 },
     }, 'tracks');
     // the selected track draws above all unit symbols
-    for (const id of ['sel-line', 'sel-pts', 'sel-labels']) m.moveLayer(id);
+    // selected track: line + stop dots BELOW the unit symbols (so the unit stays clickable / right-clickable),
+    // only the date labels on top so they stay readable
+    for (const id of ['sel-line', 'sel-pts']) m.moveLayer(id, 'units');
+    m.moveLayer('sel-labels');
     this.applyFilters();
     this.applyRefFilters();
     this.applyTheme();
