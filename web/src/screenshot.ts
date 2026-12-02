@@ -86,6 +86,22 @@ export function basemapAttribution(map: maplibregl.Map, fallback: string): strin
 }
 
 /** Metres per CSS pixel at the map centre. */
+/**
+ * The part of the map the user actually sees: the container minus the strip under the (open,
+ * full-height) sidebar. CSS px relative to the viewport, plus the map point at its centre.
+ */
+export function visibleView(map: maplibregl.Map): { left: number; top: number; w: number; h: number; center: maplibregl.LngLat } {
+  const cr = map.getContainer().getBoundingClientRect();
+  let x = 0;
+  const sb = document.querySelector<HTMLElement>('.sidebar');
+  if (sb && !sb.hidden) {
+    const r = sb.getBoundingClientRect();
+    if (r.width > 0 && r.top <= cr.top + 1 && r.bottom >= cr.bottom - 1) x = Math.max(0, Math.min(cr.width - 200, r.right - cr.left));
+  }
+  const w = Math.round(cr.width - x), h = Math.round(cr.height);
+  return { left: cr.left + x, top: cr.top, w, h, center: map.unproject([x + w / 2, h / 2]) };
+}
+
 export function metresPerPixel(map: maplibregl.Map): number {
   return (40075016.686 * Math.cos((map.getCenter().lat * Math.PI) / 180)) / (512 * 2 ** map.getZoom());
 }
@@ -386,15 +402,20 @@ export class ScreenshotControl implements maplibregl.IControl {
     const map = this.map;
     const container = map.getContainer();
     const savedCss = container.style.cssText;
+    const savedCenter = map.getCenter();
+    const vis = visibleView(map); // leave out what the sidebar covers
     const hiddenLayers: string[] = [];
     try {
       if (o.res === 'fixed') {
         container.style.cssText += `;position:fixed;left:0;top:0;right:auto;bottom:auto;width:${FIXED_W}px;height:${FIXED_H}px;visibility:hidden`;
         map.setPixelRatio(1);
       } else {
+        // shrink the map onto exactly the visible area (same place on screen: no flicker)
+        container.style.cssText += `;position:fixed;left:${vis.left}px;top:${vis.top}px;right:auto;bottom:auto;width:${vis.w}px;height:${vis.h}px`;
         map.setPixelRatio(Number(o.res));
       }
       map.resize();
+      map.jumpTo({ center: vis.center });
       if (!o.annotations) {
         for (const l of map.getStyle().layers) {
           if (l.id.startsWith('uacm-') && (l.layout?.visibility ?? 'visible') !== 'none') {
@@ -417,6 +438,7 @@ export class ScreenshotControl implements maplibregl.IControl {
       for (const id of hiddenLayers) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', 'visible');
       map.setPixelRatio(null as unknown as number); // back to devicePixelRatio
       map.resize();
+      map.jumpTo({ center: savedCenter });
       map.triggerRepaint();
     }
   }

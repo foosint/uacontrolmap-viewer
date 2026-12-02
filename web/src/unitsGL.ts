@@ -22,14 +22,14 @@ uniform mat4 u_matrix;     // mercator (relative to reference) -> clip
 uniform vec2 u_viewport;   // drawing-buffer size in px
 uniform float u_scale;     // icon canvas px -> drawing-buffer px
 in vec2 a_corner;          // per vertex: unit square corner
-in vec2 a_pos;             // per instance: mercator offset from the reference point
+in vec3 a_pos;             // per instance: mercator offset from the reference point (+ terrain z)
 in vec4 a_uv;              // per instance: atlas rect u0,v0,u1,v1
 in vec2 a_size;            // per instance: icon size in canvas px
 in float a_op;             // per instance: opacity
 out vec2 v_uv;
 out float v_op;
 void main() {
-  vec4 p = u_matrix * vec4(a_pos, 0.0, 1.0);
+  vec4 p = u_matrix * vec4(a_pos, 1.0);
   vec2 off = (a_corner - 0.5) * a_size * u_scale;
   p.xy += vec2(off.x, -off.y) * 2.0 / u_viewport * p.w;
   gl_Position = p;
@@ -50,7 +50,9 @@ void main() {
 }`;
 
 const ATLAS = 2048;
-const STRIDE = 9; // pos2 uv4 size2 op1
+const STRIDE = 10; // pos3 uv4 size2 op1
+const EARTH_CIRC = 40075016.686; // m (MapLibre's earth circumference)
+const ELEV_CACHE_MS = 500; // re-sample the DEM this often (tiles load / exaggeration changes)
 
 /** Same zoom curve as the MapLibre 'units' icon-size (5→0.35, 7→0.5, 9→0.8, 13→1.1). */
 function iconScale(z: number): number {
@@ -95,6 +97,21 @@ export class UnitsGLLayer implements maplibregl.CustomLayerInterface {
   private units: GLUnit[] = [];
   private n = 0;
   private data = new Float32Array(STRIDE * 2048);
+  /** 3D terrain: ground elevation (m, incl. exaggeration) per ~100 m cell, refreshed periodically. */
+  private elev = new Map<number, number>();
+  private elevAt = 0;
+
+  /** Mercator z of the ground under (lon, lat), 0 without terrain. */
+  private groundZ(map: maplibregl.Map, lon: number, lat: number): number {
+    const key = Math.round((lon + 180) * 1000) * 1e6 + Math.round((lat + 90) * 1000);
+    let m = this.elev.get(key);
+    if (m === undefined) {
+      m = map.queryTerrainElevation([lon, lat]) ?? 0;
+      this.elev.set(key, m);
+    }
+    // metres -> mercator units at this latitude (as MercatorCoordinate.fromLngLat)
+    return m / (EARTH_CIRC * Math.cos((lat * Math.PI) / 180));
+  }
 
   constructor(private isDark: () => boolean) {
     this.atlas.width = this.atlas.height = ATLAS;
@@ -181,10 +198,10 @@ export class UnitsGLLayer implements maplibregl.CustomLayerInterface {
       g.vertexAttribPointer(l, size, g.FLOAT, false, STRIDE * 4, offset * 4);
       g.vertexAttribDivisor(l, 1);
     };
-    attr('a_pos', 2, 0);
-    attr('a_uv', 4, 2);
-    attr('a_size', 2, 6);
-    attr('a_op', 1, 8);
+    attr('a_pos', 3, 0);
+    attr('a_uv', 4, 3);
+    attr('a_size', 2, 7);
+    attr('a_op', 1, 9);
     g.bindVertexArray(null);
 
     this.tex = g.createTexture()!;
@@ -214,11 +231,15 @@ export class UnitsGLLayer implements maplibregl.CustomLayerInterface {
     const rx = mercX(c.lng), ry = mercY(c.lat);
     if (this.data.length < this.n * STRIDE) this.data = new Float32Array(this.n * STRIDE * 2);
     const d = this.data;
+    const terrain = !!map.getTerrain();
+    if (!terrain) this.elev.clear();
+    else if (performance.now() - this.elevAt > ELEV_CACHE_MS) { this.elev.clear(); this.elevAt = performance.now(); }
     let k = 0;
     for (let i = 0; i < this.n; i++) {
       const u = this.units[i];
       const e = this.entry(u.sidc);
       d[k++] = mercX(u.lon) - rx; d[k++] = mercY(u.lat) - ry;
+      d[k++] = terrain ? this.groundZ(map, u.lon, u.lat) : 0;
       d[k++] = e.u0; d[k++] = e.v0; d[k++] = e.u1; d[k++] = e.v1;
       d[k++] = e.w; d[k++] = e.h;
       d[k++] = u.op * (u.parked ? 0.45 : 1);

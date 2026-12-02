@@ -17,18 +17,24 @@ const FORT_TYPES: FortType[] = ['trench', 'tankditch', 'dragonteeth', 'other'];
 
 /** Toggleable layer ids exposed in the layer panel. */
 /** Layer toggles; `checked` = default for a fresh visit (no `off=` in the URL). */
+/** 3D view: terrain heights are multiplied by this (eastern Ukraine is too flat to read at 1×). */
+export const TERRAIN_EXAGGERATION = 1.8;
+
 export const TOGGLES = [
   { id: 'units-ru', label: 'Units RU', checked: true },
   { id: 'units-ua', label: 'Units UA', checked: true },
   { id: 'units-parked', label: 'Units: position unknown', checked: false },
   { id: 'unit-labels', label: 'Unit names', checked: false },
   { id: 'frontline-smooth', label: 'Smooth front-line corners', checked: false },
+  { id: 'terrain', label: '3D terrain', checked: false },
+  { id: 'terrain-true', label: '3D terrain at true scale', checked: false },
   { id: 'tracks', label: 'Unit tracks (range)', checked: false },
   { id: 'areas-ru', label: 'Areas RU', checked: false },
   { id: 'areas-ua', label: 'Areas UA', checked: false },
   { id: 'areas-other', label: 'Areas other', checked: false },
   { id: 'changes', label: 'Territory change (range)', checked: false },
   { id: 'frontline', label: 'Front line', checked: true },
+  { id: 'ref-hillshade', label: 'Hillshade (relief)', checked: false },
   { id: 'ref-rivers', label: 'Rivers (UA)', checked: false },
   { id: 'ref-rail', label: 'Railways (UA)', checked: false },
   { id: 'ref-oblasts', label: 'Oblast borders (UA/RU)', checked: false },
@@ -86,6 +92,7 @@ export class OverlayLayers {
 
   toggle(id: ToggleId, on: boolean) {
     if (on) this.enabled.add(id); else this.enabled.delete(id);
+    if (id === 'terrain' || id === 'terrain-true') this.applyTerrain();
     this.applyFilters();
   }
 
@@ -108,11 +115,54 @@ export class OverlayLayers {
     this.applyRefTheme();
   }
 
+  /** Hillshade colours + sky for the theme (safe to call before the layers exist). */
+  private applyTerrainTheme() {
+    const m = this.map;
+    const d = this.dark;
+    if (m.getLayer('ref-hillshade')) {
+      m.setPaintProperty('ref-hillshade', 'hillshade-shadow-color', d ? '#000000' : '#473B24');
+      m.setPaintProperty('ref-hillshade', 'hillshade-highlight-color', d ? '#bbbbbb' : '#ffffff');
+      m.setPaintProperty('ref-hillshade', 'hillshade-exaggeration', d ? 0.4 : 0.5);
+    }
+    if (this.enabled.has('terrain') && m.getTerrain()) {
+      // sky above the horizon only: no fog/haze over the terrain (fog-ground-blend 1 = starts at the horizon)
+      m.setSky(d
+        ? { 'sky-color': '#0b1a2e', 'horizon-color': '#24344a', 'fog-color': '#24344a', 'sky-horizon-blend': 0.5, 'horizon-fog-blend': 0, 'fog-ground-blend': 1, 'atmosphere-blend': 0 }
+        : { 'sky-color': '#8fbde6', 'horizon-color': '#c9dcee', 'fog-color': '#c9dcee', 'sky-horizon-blend': 0.5, 'horizon-fog-blend': 0, 'fog-ground-blend': 1, 'atmosphere-blend': 0 });
+    }
+  }
+
+  /** 3D terrain on/off from the `terrain` option. Re-applied on every style load (setStyle drops it). */
+  private applyTerrain() {
+    const m = this.map;
+    if (!m.getStyle()) return;
+    if (this.enabled.has('terrain')) {
+      this.ensureDem();
+      m.setTerrain({ source: 'dem', exaggeration: this.enabled.has('terrain-true') ? 1 : TERRAIN_EXAGGERATION });
+      this.applyTerrainTheme();
+    } else if (m.getTerrain()) {
+      m.setTerrain(null);
+      m.setSky({} as maplibregl.SkySpecification);
+    }
+  }
+
+  /** DEM sources: 'dem' for 3D terrain, 'dem-hs' for hillshade (MapLibre renders better with separate sources). */
+  private ensureDem() {
+    for (const id of ['dem', 'dem-hs']) {
+      if (this.map.getSource(id)) continue;
+      this.map.addSource(id, {
+        type: 'raster-dem', tiles: ['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'], encoding: 'terrarium', tileSize: 256, maxzoom: 15,
+        attribution: 'Terrain: <a href="https://registry.opendata.aws/terrain-tiles/">Mapzen / AWS Terrain Tiles</a>',
+      });
+    }
+  }
+
   /** Reference layers (rivers, railways, oblast borders): recolour for the theme. */
   private applyRefTheme() {
     const m = this.map;
     if (!m.getLayer('ref-rivers')) return;
     const d = this.dark;
+    this.applyTerrainTheme();
     m.setPaintProperty('ref-rivers', 'line-color', d ? '#6fb7ff' : '#2b7bb9');
     m.setPaintProperty('ref-rivers-label', 'text-color', d ? '#8fc6ff' : '#1f5f94');
     m.setPaintProperty('ref-rivers-label', 'text-halo-color', d ? '#14161a' : '#fff');
@@ -270,7 +320,7 @@ export class OverlayLayers {
     m.setFilter('areas-line', ['all', ['==', ['get', 'group'], 'area'], inSides('areas')]);
     m.setLayoutProperty('frontline', 'visibility', vis(this.enabled.has('frontline') && !this.suppressed.has('frontline')));
     m.setLayoutProperty('frontline-start', 'visibility', vis(this.enabled.has('frontline')));
-    const refVis: [ToggleId, string[]][] = [['ref-rivers', ['ref-rivers', 'ref-rivers-label']], ['ref-rail', ['ref-rail', 'ref-rail-hatch']], ['ref-oblasts', ['ref-oblasts', 'ref-oblast-labels']]];
+    const refVis: [ToggleId, string[]][] = [['ref-hillshade', ['ref-hillshade']], ['ref-rivers', ['ref-rivers', 'ref-rivers-label']], ['ref-rail', ['ref-rail', 'ref-rail-hatch']], ['ref-oblasts', ['ref-oblasts', 'ref-oblast-labels']]];
     for (const [t, ids] of refVis) for (const id of ids) if (m.getLayer(id)) m.setLayoutProperty(id, 'visibility', vis(this.enabled.has(t)));
     for (const f of FORT_TYPES) m.setLayoutProperty(`fort-${f}`, 'visibility', vis(this.enabled.has(`fort-${f}` as ToggleId)));
     m.setLayoutProperty('changes-fill', 'visibility', vis(this.enabled.has('changes')));
@@ -301,6 +351,11 @@ export class OverlayLayers {
     if (!m.getSource('refOblasts')) m.addSource('refOblasts', { type: 'geojson', data: new URL('./data/static/oblast_lines.json', location.href).href });
     if (!m.getSource('refOblastLabels')) m.addSource('refOblastLabels', { type: 'geojson', data: new URL('./data/static/oblast_labels.json', location.href).href });
     const none = { visibility: 'none' } as const;
+    this.ensureDem();
+    m.addLayer({
+      id: 'ref-hillshade', type: 'hillshade', source: 'dem-hs', layout: none,
+      paint: { 'hillshade-shadow-color': '#473B24', 'hillshade-highlight-color': '#ffffff', 'hillshade-exaggeration': 0.5 },
+    });
     m.addLayer({
       id: 'ref-rivers', type: 'line', source: 'ofm', 'source-layer': 'waterway', minzoom: 5, layout: { ...none, 'line-cap': 'round', 'line-join': 'round' },
       paint: { 'line-color': '#2b7bb9', 'line-width': ['interpolate', ['linear'], ['zoom'], 5, 0.6, 8, 1.2, 12, 2.5], 'line-opacity': 0.9 },
@@ -493,5 +548,6 @@ export class OverlayLayers {
     this.applyFilters();
     this.applyRefFilters();
     this.applyTheme();
+    this.applyTerrain();
   }
 }

@@ -38,7 +38,7 @@ maplibregl.setWorkerUrl(maplibreWorkerUrl);
 applyTheme(initialTheme());
 
 /** Toggles that are off by default and only on when explicitly listed in the URL (`on=`). */
-const OPT_IN = ['unit-labels', 'frontline-smooth', 'ref-rivers', 'ref-rail', 'ref-oblasts'];
+const OPT_IN = ['unit-labels', 'frontline-smooth', 'terrain', 'terrain-true', 'ref-hillshade', 'ref-rivers', 'ref-rail', 'ref-oblasts'];
 
 // ---------- URL state -------------------------------------------------------
 interface UrlState { time?: TimeState; view?: [number, number, number]; off?: string[]; bm?: string }
@@ -64,6 +64,10 @@ function readHash(): UrlState {
     const on = new Set((p.get('on') ?? '').split(',').filter(Boolean));
     if (p.get('lbl') === '1') on.add('unit-labels');
     for (const id of OPT_IN) if (!on.has(id) && !s.off.includes(id)) s.off.push(id);
+  } else if (p.has('on')) {
+    // hand-written link with only `on=`: default layers plus the listed opt-ins
+    const on = new Set(p.get('on')!.split(',').filter(Boolean));
+    s.off = TOGGLES.filter((t) => !t.checked && !on.has(t.id)).map((t) => t.id);
   }
   if (p.get('bm') && basemapById(p.get('bm')!).id === p.get('bm')) s.bm = p.get('bm')!; // unknown ids (e.g. a removed basemap) fall back to the theme default
   return s;
@@ -82,7 +86,8 @@ function writeHash(time: TimeState, map: maplibregl.Map, off: string[], bm: stri
   const c = map.getCenter();
   p.set('map', `${map.getZoom().toFixed(2)}/${c.lat.toFixed(4)}/${c.lng.toFixed(4)}`);
   p.set('off', off.filter((id) => !OPT_IN.includes(id)).join(',')); // always written, so 'everything on' survives reloads
-  const on = OPT_IN.filter((id) => !off.includes(id));
+  // the true-scale switch only means something while 3D is on
+  const on = OPT_IN.filter((id) => !off.includes(id) && !(id === 'terrain-true' && off.includes('terrain')));
   if (on.length) p.set('on', on.join(','));
   if (bm !== DEFAULT_BASEMAP) p.set('bm', bm);
   history.replaceState(null, '', '#' + p.toString().replaceAll('%2F', '/').replaceAll('%2C', ','));
@@ -104,6 +109,7 @@ const map = new maplibregl.Map({
   style: basemapById(basemapId).style,
   center: url.view ? [url.view[2], url.view[1]] : [36.5, 48.3],
   zoom: url.view?.[0] ?? 6,
+  maxPitch: 85, // deep tilt for the 3D terrain view (default 60)
   attributionControl: false,
 });
 const basemapCtrl = new BasemapControl(basemapId, (b) => { basemapId = b.id; persist(); });
@@ -159,7 +165,7 @@ createContextMenu(map, {
       items.push({ label: 'Hide all tracks', hint: 'unit + movement tracks', action: () => { trackUnit(tracked, false); setToggle('tracks', false); layerCtl?.setLayers(TOGGLES.map((t) => ({ id: t.id, label: t.label, checked: !off.has(t.id) }))); } });
     }
     items.push(
-      { label: 'Reset view', action: () => map.flyTo({ center: [36.5, 48.3], zoom: 6, bearing: 0, pitch: 0 }) },
+      { label: 'Reset view', action: () => map.flyTo({ center: [36.5, 48.3], zoom: 6, bearing: 0, pitch: off.has('terrain') ? 0 : 55 }) },
       { label: 'Center map here', action: () => map.easeTo({ center: e.lngLat }) },
       { label: 'Copy coordinates', hint: coords, action: () => void navigator.clipboard?.writeText(coords) },
       { label: compass.isShown() ? 'Hide compass' : 'Show compass', action: () => compass.toggle() },
@@ -176,6 +182,10 @@ function setToggle(id: string, checked: boolean) {
   if (checked) off.delete(id); else off.add(id);
   layers.toggle(id as ToggleId, checked);
   if (id === 'frontline-smooth') { lastAreaSet = -2; void requestRender(); }
+  if (id === 'terrain') {
+    if (checked) { if (map.getPitch() < 20) map.easeTo({ pitch: 55 }); }
+    else map.easeTo({ pitch: 0 });
+  }
   if (id === 'frontline' || id.startsWith('units-')) updatePlayRender(null);
   persist();
 }
@@ -883,6 +893,8 @@ if (import.meta.env.DEV) {
       `Static data: the latest available fortification set (last mapped ${fmtDate(fd)}), shown for every date`);
   }
   for (const t of TOGGLES) layers.toggle(t.id, !off.has(t.id));
+  // 3D restored from the URL: tilt so the relief is actually visible
+  if (!off.has('terrain') && map.getPitch() < 20) map.jumpTo({ pitch: 55 });
 
   // ---- Play-mode video export (see record.ts): offline, frame-by-frame ----
   const recorder = new Recorder(map, {

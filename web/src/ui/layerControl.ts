@@ -56,6 +56,7 @@ const SYMBOLS: Record<string, string> = {
     + `<rect x="9" y="1.5" width="7" height="9" fill="#00b0ff" fill-opacity=".7" stroke="#01579b" stroke-width="1"/>`,
   'geos-ru': `<circle cx="9" cy="6" r="4.3" fill="${RU}" stroke="#fff" stroke-width="1.2"/>`,
   'geos-ua': `<circle cx="9" cy="6" r="4.3" fill="${UA}" stroke="#fff" stroke-width="1.2"/>`,
+  'ref-hillshade': '<path d="M1 11 L6 3 L9 7 L12 4 L17 11 Z" fill="#9aa0a6"/><path d="M6 3 L9 7 L7 11 L1 11 Z" fill="#5f6368" fill-opacity=".6"/>',
   'ref-rivers': '<path d="M1 7 Q4 2 7 6 T13 6 T17 4" fill="none" stroke="#2b7bb9" stroke-width="1.8" stroke-linecap="round"/>',
   'ref-rail': line('#555', 2) + '<line x1="1" y1="6" x2="17" y2="6" stroke="#fff" stroke-width="1" stroke-dasharray="2 2"/>',
   'ref-oblasts': line('#6d4c8d', 1.4, 'stroke-dasharray="3 2"'),
@@ -76,6 +77,7 @@ const INFO: Record<string, string> = {
   "changes": "Range mode only: territory gained by Russia (red) or Ukraine (blue) between the start and the end of the range. Experimental: computed in your browser from the area polygons, may be imprecise.",
   "geos-ru": "Geolocated photos / videos. Day mode shows that day's; Range and Play show all within the range, older ones faded. Click a dot for details and source links.",
   "geos-ua": "Geolocated photos / videos. Day mode shows that day's; Range and Play show all within the range, older ones faded. Click a dot for details and source links.",
+  "ref-hillshade": "Shaded relief from elevation data (SRTM via AWS Terrain Tiles): shows ridges, valleys and river banks. Combine with the 3D button (top right) for a tilted view.",
   "ref-rivers": "Drawn from zoom level 5 on; river names appear from zoom 9.",
   "ref-rail": "Only drawn from zoom level 6 on: zoom in to see it.",
   "ref-oblasts": "Oblast (region) borders; names are shown between zoom levels 5 and 9.",
@@ -105,6 +107,7 @@ export const LEGEND_GROUPS: GroupDef[] = [
     { id: 'geos-ua', label: 'Ukrainian' },
   ] },
   { id: 'reference', name: 'Reference', rows: [
+    { id: 'ref-hillshade', label: 'Hillshade (relief)' },
     { id: 'ref-rivers', label: 'Rivers (UA)' },
     { id: 'ref-rail', label: 'Railways (UA)' },
     { id: 'ref-oblasts', label: 'Oblast borders (UA/RU)' },

@@ -7,7 +7,7 @@
  */
 import type * as maplibregl from 'maplibre-gl';
 import {
-  ShotError, ShotRenderer, basemapAttribution, loadOptions, metresPerPixel, saveOptions, utcStamp,
+  ShotError, ShotRenderer, basemapAttribution, loadOptions, metresPerPixel, saveOptions, utcStamp, visibleView,
   type ShotHost, type ShotOptions,
 } from './screenshot';
 import type { TimeState } from './ui/timeControl';
@@ -332,8 +332,8 @@ export class Recorder {
 
   /** CSS size + pixel ratio the map is rendered at (all pixel sizes end up even). */
   private targetCss(): { w: number; h: number; r: number } {
-    const c = this.map.getContainer();
-    const cw = c.clientWidth || window.innerWidth, ch = c.clientHeight || window.innerHeight;
+    const v = visibleView(this.map); // viewport sizes: only the part not covered by the sidebar
+    const cw = v.w || window.innerWidth, ch = v.h || window.innerHeight;
     switch (this.vid.res) {
       case '720': return { w: 1280, h: 720, r: 1 };
       case '1080': return { w: 1920, h: 1080, r: 1 };
@@ -369,6 +369,8 @@ export class Recorder {
     const map = this.map;
     const container = map.getContainer();
     const savedCss = container.style.cssText;
+    const savedCenter = map.getCenter();
+    const visCenter = visibleView(map).center; // centre of what the user sees (sidebar excluded)
     const hiddenLayers: string[] = [];
     let restoreHost: (() => Promise<void>) | null = null;
     let sink: Sink | null = null;
@@ -378,6 +380,7 @@ export class Recorder {
       container.style.cssText += `;position:fixed;left:0;top:0;right:auto;bottom:auto;width:${css.w}px;height:${css.h}px;visibility:hidden`;
       map.setPixelRatio(css.r);
       map.resize();
+      map.jumpTo({ center: visCenter });
       if (!o.annotations) {
         for (const l of map.getStyle().layers) {
           if (l.id.startsWith('uacm-') && (l.layout?.visibility ?? 'visible') !== 'none') {
@@ -441,6 +444,7 @@ export class Recorder {
       for (const id of hiddenLayers) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', 'visible');
       map.setPixelRatio(null as unknown as number);
       map.resize();
+      map.jumpTo({ center: savedCenter });
       try { await restoreHost?.(); } catch (e) { console.error('restore failed', e); }
       map.triggerRepaint();
       this.blocker.hidden = true;
