@@ -2,7 +2,7 @@ name: Update data and deploy
 
 on:
   schedule:
-    - cron: "17 * * * *" # hourly, minute 17
+    - cron: "17 7,19 * * *" # twice a day, 07:17 and 19:17 UTC (new archive KMZ lands ~06:01)
   workflow_dispatch:
     inputs:
       full:

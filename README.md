@@ -9,7 +9,7 @@ owlmaps/UAControlMapBackups (KMZ per day)
         |  pipeline/uacm  (uv run uacm update)
         v
 `data` branch (orphan, one force-pushed commit)   <- state/ (incremental working state) + data/ (public JSON)
-        |  GitHub Actions (hourly + on push)
+        |  GitHub Actions (2x daily + on push)
         v
 GitHub Pages: web/dist (Vite build) + data/ copied to dist/data
 ```
@@ -115,6 +115,6 @@ Snapshot discovery matches any `YYYY/yymmdd_HHMM.kmz` path in the source reposit
 
 ## Deployment
 
-`.github/workflows/update.yml` runs hourly (minute 17), on push to `main`, and manually (`full` input reprocesses everything). It restores `data/` and `state/` from the `data` branch, runs the pipeline, force-pushes a fresh orphan commit if anything changed, builds the viewer and deploys to GitHub Pages. Scheduled runs without new data skip the deploy.
+`.github/workflows/update.yml` runs twice a day (07:17 and 19:17 UTC), on push to `main`, and manually (`full` input reprocesses everything). It restores `data/` and `state/` from the `data` branch, runs the pipeline, force-pushes a fresh orphan commit if anything changed, builds the viewer and deploys to GitHub Pages. Scheduled runs without new data skip the deploy.
 
 One-time setup: in the repository go to Settings -> Pages -> Source and choose **GitHub Actions**. The first run creates the `data` branch by itself and processes the full archive, which takes a while.
