@@ -20,6 +20,10 @@ const FORT_TYPES: FortType[] = ['trench', 'tankditch', 'dragonteeth', 'other'];
 /** 3D view: terrain heights are multiplied by this (eastern Ukraine is too flat to read at 1×). */
 export const TERRAIN_EXAGGERATION = 1.8;
 
+/** Heatmap intensity is 1× (base values) at this many geolocations in the range; scaled by (ref/n)^HEAT_EXP. */
+const HEAT_REF_COUNT = 1600;
+const HEAT_EXP = 0.7;
+
 export const TOGGLES = [
   { id: 'units-ru', label: 'Units RU', checked: true },
   { id: 'units-ua', label: 'Units UA', checked: true },
@@ -44,6 +48,8 @@ export const TOGGLES = [
   { id: 'fort-other', label: 'Fortifications (general)', checked: false },
   { id: 'geos-ru', label: 'Geolocations RU', checked: true },
   { id: 'geos-ua', label: 'Geolocations UA', checked: true },
+  { id: 'heat-ru', label: 'Heatmap RU (range)', checked: false },
+  { id: 'heat-ua', label: 'Heatmap UA (range)', checked: false },
 ] as const;
 export type ToggleId = (typeof TOGGLES)[number]['id'];
 
@@ -295,6 +301,33 @@ export class OverlayLayers {
 
   /** Layers currently drawn by Play mode instead (kept hidden by applyFilters). */
   private suppressed = new Set<string>();
+  /** Range mode with a real span: range-only layers (the geolocation heatmap) may show. */
+  private rangeActive = false;
+  /** Geolocations per side in the current range: the heatmap scales its intensity to them. */
+  private heatCounts = { ru: 0, ua: 0 };
+  setHeatCounts(ru: number, ua: number) {
+    if (ru === this.heatCounts.ru && ua === this.heatCounts.ua) return;
+    this.heatCounts = { ru, ua };
+    this.applyHeatIntensity();
+  }
+
+  /**
+   * Adaptive heatmap strength: more geolocations in the range -> lower intensity, so a week and a
+   * year both spread over the colour ramp instead of a long range saturating into one hot band.
+   */
+  private applyHeatIntensity() {
+    const m = this.map;
+    if (!m.getLayer('geos-heat')) return;
+    const n = (this.enabled.has('heat-ru') ? this.heatCounts.ru : 0) + (this.enabled.has('heat-ua') ? this.heatCounts.ua : 0);
+    const s = Math.min(3, Math.max(0.08, (HEAT_REF_COUNT / Math.max(1, n)) ** HEAT_EXP));
+    m.setPaintProperty('geos-heat', 'heatmap-intensity', ['interpolate', ['linear'], ['zoom'], 4, 0.16 * s, 9, 0.32 * s, 13, 0.64 * s]);
+  }
+
+  setRangeActive(on: boolean) {
+    if (on === this.rangeActive) return;
+    this.rangeActive = on;
+    this.applyFilters();
+  }
   setSuppressed(ids: string[]) {
     this.suppressed = new Set(ids);
     this.applyFilters();
@@ -304,7 +337,7 @@ export class OverlayLayers {
     return this.enabled.has(id);
   }
 
-  private sides(prefix: 'units' | 'geos' | 'areas'): string[] {
+  private sides(prefix: 'units' | 'geos' | 'areas' | 'heat'): string[] {
     const s = ['ru', 'ua', 'other'].filter((x) => this.enabled.has(`${prefix}-${x}` as ToggleId));
     return s.length ? s : ['__none__'];
   }
@@ -312,7 +345,7 @@ export class OverlayLayers {
   private applyFilters() {
     const m = this.map;
     if (!m.getLayer('units')) return;
-    const inSides = (p: 'units' | 'geos' | 'areas') =>
+    const inSides = (p: 'units' | 'geos' | 'areas' | 'heat') =>
       ['in', ['get', 'side'], ['literal', this.sides(p)]] as maplibregl.ExpressionSpecification;
     const vis = (on: boolean) => (on ? 'visible' : 'none');
 
@@ -325,6 +358,12 @@ export class OverlayLayers {
     for (const f of FORT_TYPES) m.setLayoutProperty(`fort-${f}`, 'visibility', vis(this.enabled.has(`fort-${f}` as ToggleId)));
     m.setLayoutProperty('changes-fill', 'visibility', vis(this.enabled.has('changes')));
     m.setFilter('geos', inSides('geos'));
+    if (m.getLayer('geos-heat')) {
+      // own RU / UA switches, independent of whether the geolocation dots are shown
+      m.setFilter('geos-heat', inSides('heat'));
+      this.applyHeatIntensity();
+      m.setLayoutProperty('geos-heat', 'visibility', vis((this.enabled.has('heat-ru') || this.enabled.has('heat-ua')) && this.rangeActive));
+    }
     m.setFilter('tracks', inSides('units'));
     m.setLayoutProperty('tracks', 'visibility', vis(this.enabled.has('tracks')));
     const unitsFilter: maplibregl.FilterSpecification = this.enabled.has('units-parked')
@@ -451,6 +490,22 @@ export class OverlayLayers {
       paint: {
         'line-color': ['match', ['get', 'side'], 'ru', RU, UA],
         'line-width': 1.5, 'line-dasharray': [2, 1.5], 'line-opacity': 0.8,
+      },
+    });
+    // range mode: density of all geolocations in the range (below the dots)
+    m.addLayer({
+      id: 'geos-heat', type: 'heatmap', source: 'geos', layout: { visibility: 'none' },
+      paint: {
+        'heatmap-weight': 1,
+        'heatmap-radius': ['interpolate', ['exponential', 1.6], ['zoom'], 4, 6, 7, 12, 10, 22, 13, 40],
+        // heatmap-intensity is set by applyHeatIntensity() from the number of geolocations in the range
+        // long multi-hue ramp (blue → green → yellow → red → dark red) so density levels stay distinguishable
+        'heatmap-color': ['interpolate', ['linear'], ['heatmap-density'],
+          0, 'rgba(0,0,0,0)', 0.02, 'rgba(65,105,225,0.35)', 0.08, 'rgba(0,160,255,0.6)', 0.18, 'rgb(0,200,190)',
+          0.3, 'rgb(110,215,60)', 0.45, 'rgb(240,225,40)', 0.6, 'rgb(255,155,20)', 0.75, 'rgb(240,60,30)',
+          0.9, 'rgb(175,0,60)', 1, 'rgb(110,0,70)'],
+        // fade when zoomed in so the individual dots stay readable
+        'heatmap-opacity': ['interpolate', ['linear'], ['zoom'], 8, 0.8, 13, 0.45],
       },
     });
     m.addLayer({

@@ -40,6 +40,10 @@ const unitRU = (op = 1) =>
 const unitUA = (op = 1) =>
   `<rect x="2.5" y="1.5" width="13" height="9" fill="${FRIEND}" stroke="#000" stroke-width="1" opacity="${op}"/>`;
 
+/** Heatmap legend: same colour ramp for both sides (the side is chosen by the toggles). */
+const HEAT_SYM = '<defs><linearGradient id="lg-heat"><stop offset="0" stop-color="#4169e1"/><stop offset="0.2" stop-color="#00c8be"/><stop offset="0.4" stop-color="#6ed73c"/><stop offset="0.55" stop-color="#f0e128"/><stop offset="0.7" stop-color="#ff9b14"/><stop offset="0.85" stop-color="#f03c1e"/><stop offset="1" stop-color="#af003c"/></linearGradient></defs><rect x="1" y="3" width="16" height="6" rx="1.5" fill="url(#lg-heat)"/>';
+const HEAT_INFO = 'Range mode only: where the geolocations of the selected range cluster (blue = few, then green, yellow, red, dark red = most); the scale adapts to how many geolocations the range contains. Independent of the geolocation dots: tick Russian, Ukrainian or both (= all), with or without the dots shown. Fades when zoomed in so single dots stay readable.';
+
 const SYMBOLS: Record<string, string> = {
   'units-ru': unitRU(),
   'units-ua': unitUA(),
@@ -56,6 +60,8 @@ const SYMBOLS: Record<string, string> = {
     + `<rect x="9" y="1.5" width="7" height="9" fill="#00b0ff" fill-opacity=".7" stroke="#01579b" stroke-width="1"/>`,
   'geos-ru': `<circle cx="9" cy="6" r="4.3" fill="${RU}" stroke="#fff" stroke-width="1.2"/>`,
   'geos-ua': `<circle cx="9" cy="6" r="4.3" fill="${UA}" stroke="#fff" stroke-width="1.2"/>`,
+  'heat-ru': HEAT_SYM,
+  'heat-ua': HEAT_SYM,
   'ref-hillshade': '<path d="M1 11 L6 3 L9 7 L12 4 L17 11 Z" fill="#9aa0a6"/><path d="M6 3 L9 7 L7 11 L1 11 Z" fill="#5f6368" fill-opacity=".6"/>',
   'ref-rivers': '<path d="M1 7 Q4 2 7 6 T13 6 T17 4" fill="none" stroke="#2b7bb9" stroke-width="1.8" stroke-linecap="round"/>',
   'ref-rail': line('#555', 2) + '<line x1="1" y1="6" x2="17" y2="6" stroke="#fff" stroke-width="1" stroke-dasharray="2 2"/>',
@@ -71,6 +77,8 @@ const INFO: Record<string, string> = {
   "units-ru": "Unit positions from the source map. Below zoom 9 overlapping symbols are hidden: zoom in to see all units. Click a symbol for details, right-click for its track.",
   "units-ua": "Unit positions from the source map. Below zoom 9 overlapping symbols are hidden: zoom in to see all units. Click a symbol for details, right-click for its track.",
   "units-parked": "Units whose position is unknown. The source map parks them in boxes at sea; they are shown faded.",
+  "heat-ru": HEAT_INFO,
+  "heat-ua": HEAT_INFO,
   "tracks": "Range mode only: dashed movement paths of all units within the selected range. To see a single unit's track, right-click the unit instead.",
   "areas-other": "Other areas marked on the source map that are neither Russian-held nor Ukrainian gains.",
   "frontline": "Front line of the shown day. In Range mode a dashed red line shows the front line at the start of the range. The curve button (top right) smooths its corners.",
@@ -105,6 +113,10 @@ export const LEGEND_GROUPS: GroupDef[] = [
   { id: 'geos', name: 'Geolocations', rows: [
     { id: 'geos-ru', label: 'Russian' },
     { id: 'geos-ua', label: 'Ukrainian' },
+  ] },
+  { id: 'heat', name: 'Geolocation heatmap', rows: [
+    { id: 'heat-ru', label: 'Russian', range: true },
+    { id: 'heat-ua', label: 'Ukrainian', range: true },
   ] },
   { id: 'reference', name: 'Reference', rows: [
     { id: 'ref-hillshade', label: 'Hillshade (relief)' },

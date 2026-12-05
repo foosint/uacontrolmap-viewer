@@ -655,6 +655,7 @@ async function render() {
   const a = Math.min(store.snapDay(Math.min(a0, b0)), b);
   const range = time.mode === 'range' && a !== b;
   layerCtl?.setRangeMode(range);
+  layers.setRangeActive(range);
   const accumulate = isPlay && settings.accumulate;
   const playFrom = isPlay ? store.snapDay(isoToDay(pt.from)) : a;
   const geoFrom = range ? a : accumulate ? Math.min(playFrom, b) : b;
@@ -702,6 +703,7 @@ async function render() {
   const accGeo = range || accumulate;
   const span = Math.max(1, b - geoFrom);
   lastGeos = geos;
+  { let ru = 0; for (const g of geos) if (g[1] === 0) ru++; layers.setHeatCounts(ru, geos.length - ru); }
   layers.set('geos', {
     type: 'FeatureCollection',
     features: geos.map((g: GeoRow, i) => ({
