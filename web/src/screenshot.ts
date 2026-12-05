@@ -8,6 +8,7 @@ import type * as maplibregl from 'maplibre-gl';
 import { LEGEND_GROUPS } from './ui/layerControl';
 import type { TimeState } from './ui/timeControl';
 import { fmtDate, fmtDateTimeUtc, fmtRange } from './dates';
+import { roseSvgMarkup } from './compass';
 import './screenshot.css';
 
 const STORE_KEY = 'uacm.shot';
@@ -21,11 +22,11 @@ type Corner = 'bl' | 'br' | 'tl' | 'tr';
 type Res = '1' | '2' | 'fixed';
 export interface ShotOptions {
   title: string; subtitle: string;
-  legend: boolean; time: boolean; annotations: boolean; scale: boolean; north: boolean;
+  legend: boolean; time: boolean; annotations: boolean; scale: boolean; north: boolean; compass: boolean;
   res: Res; corner: Corner;
 }
 const DEFAULTS: ShotOptions = {
-  title: '', subtitle: '', legend: true, time: true, annotations: true, scale: true, north: true, res: '2', corner: 'bl',
+  title: '', subtitle: '', legend: true, time: true, annotations: true, scale: true, north: true, compass: false, res: '2', corner: 'bl',
 };
 
 export interface ShotHost {
@@ -46,7 +47,7 @@ export function loadOptions(): ShotOptions {
       const o = JSON.parse(raw) as Partial<ShotOptions>;
       const r: ShotOptions = { ...DEFAULTS };
       for (const k of ['title', 'subtitle'] as const) if (typeof o[k] === 'string') r[k] = o[k]!.slice(0, 200);
-      for (const k of ['legend', 'time', 'annotations', 'scale', 'north'] as const) if (typeof o[k] === 'boolean') r[k] = o[k]!;
+      for (const k of ['legend', 'time', 'annotations', 'scale', 'north', 'compass'] as const) if (typeof o[k] === 'boolean') r[k] = o[k]!;
       if (o.res === '1' || o.res === '2' || o.res === 'fixed') r.res = o.res;
       if (o.corner === 'bl' || o.corner === 'br' || o.corner === 'tl' || o.corner === 'tr') r.corner = o.corner;
       return r;
@@ -100,6 +101,169 @@ export function visibleView(map: maplibregl.Map): { left: number; top: number; w
   }
   const w = Math.round(cr.width - x), h = Math.round(cr.height);
   return { left: cr.left + x, top: cr.top, w, h, center: map.unproject([x + w / 2, h / 2]) };
+}
+
+/**
+ * Render the export composite from the map as it is on screen (no resize): the current frame,
+ * cropped to the visible area (and to `aspect` for fixed export sizes), with the same overlays.
+ */
+export async function renderPreview(
+  map: maplibregl.Map, r: ShotRenderer, o: ShotOptions, aspect: number | null, basemapLabel: string,
+): Promise<HTMLCanvasElement> {
+  const container = map.getContainer();
+  // drawings off: hide them for this frame like the real export does
+  const hidden: string[] = [];
+  if (!o.annotations) {
+    for (const l of map.getStyle().layers) {
+      if (l.id.startsWith('uacm-') && (l.layout?.visibility ?? 'visible') !== 'none') {
+        map.setLayoutProperty(l.id, 'visibility', 'none');
+        hidden.push(l.id);
+      }
+    }
+  }
+  let frame: HTMLCanvasElement;
+  try { frame = await r.grabFrame(); } finally {
+    for (const id of hidden) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', 'visible');
+    if (hidden.length) map.triggerRepaint();
+  }
+  const k = frame.width / container.clientWidth;
+  const cr = container.getBoundingClientRect();
+  const vis = visibleView(map);
+  let x = vis.left - cr.left, y = vis.top - cr.top, w = vis.w, h = vis.h;
+  if (aspect) {
+    if (w / h > aspect) { const nw = h * aspect; x += (w - nw) / 2; w = nw; } else { const nh = w / aspect; y += (h - nh) / 2; h = nh; }
+  }
+  const crop = document.createElement('canvas');
+  crop.width = Math.max(2, Math.round(w * k));
+  crop.height = Math.max(2, Math.round(h * k));
+  crop.getContext('2d')!.drawImage(frame, Math.round(x * k), Math.round(y * k), crop.width, crop.height, 0, 0, crop.width, crop.height);
+  const labels = o.annotations ? r.collectLabels(k).map((l) => ({ ...l, x: l.x - x * k, y: l.y - y * k })) : [];
+  return r.compose(crop, o, new Date(), {
+    k, labels, scaleMpp: metresPerPixel(map) / k, bearing: map.getBearing(), attribution: basemapAttribution(map, basemapLabel),
+  });
+}
+
+/** Live preview pane for the screenshot / video dialogs: re-renders when options or the map change. */
+export class ShotPreview {
+  readonly el = document.createElement('div');
+  private canvas = document.createElement('canvas');
+  private note = document.createElement('div');
+  private timer = 0;
+  private running = false;
+  private again = false;
+  private active = false;
+  private quietUntil = 0; // ignore map events caused by the preview's own frame grab
+  private last: HTMLCanvasElement | null = null; // full-resolution composite of the last render
+  private big = document.createElement('div'); // magnified view while hovering the preview
+  private bigCanvas = document.createElement('canvas');
+  private hovering = false;
+  private onMapChange = () => { if (performance.now() > this.quietUntil) this.schedule(350); };
+
+  constructor(
+    private map: maplibregl.Map, private r: ShotRenderer,
+    private get: () => { o: ShotOptions; aspect: number | null; note?: string; basemapLabel: string },
+  ) {
+    this.el.className = 'sh-preview';
+    this.el.title = 'Preview: hover to magnify; updates when the options or the map change (click to refresh)';
+    this.canvas.setAttribute('role', 'img');
+    this.canvas.setAttribute('aria-label', 'Preview of the export');
+    this.note.className = 'sh-preview-note';
+    this.el.append(this.canvas, this.note);
+    this.el.onclick = () => this.schedule(0);
+    this.big.className = 'sh-preview-big';
+    this.big.hidden = true;
+    this.big.setAttribute('aria-hidden', 'true');
+    this.big.append(this.bigCanvas);
+    document.body.append(this.big);
+    this.canvas.addEventListener('mouseenter', () => { this.hovering = true; this.showBig(); });
+    this.canvas.addEventListener('mouseleave', () => { this.hovering = false; this.big.hidden = true; });
+  }
+
+  /**
+   * Magnified preview next to the dialog (left of it when there is room, else over the map), as
+   * large as fits but never above the export's own on-screen size — so the legend is readable.
+   */
+  private showBig(): void {
+    const src = this.last;
+    if (!src || !this.hovering || !this.active) { this.big.hidden = true; return; }
+    const dpr = window.devicePixelRatio || 1;
+    const dlg = (this.el.closest('.sh-dialog') as HTMLElement | null)?.getBoundingClientRect();
+    const gap = 12, margin = 10;
+    const leftRoom = dlg ? dlg.left - gap - margin : 0;
+    const useLeft = leftRoom >= 360;
+    const maxW = useLeft ? leftRoom : innerWidth - 2 * margin;
+    const maxH = innerHeight - 2 * margin;
+    const natW = src.width / dpr, natH = src.height / dpr; // the composite's size in CSS px
+    const sc = Math.min(1, maxW / natW, maxH / natH);
+    const w = Math.round(natW * sc), h = Math.round(natH * sc);
+    this.bigCanvas.width = Math.round(w * dpr);
+    this.bigCanvas.height = Math.round(h * dpr);
+    this.bigCanvas.style.width = `${w}px`;
+    this.bigCanvas.style.height = `${h}px`;
+    const ctx = this.bigCanvas.getContext('2d')!;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(src, 0, 0, this.bigCanvas.width, this.bigCanvas.height);
+    const top = Math.min(Math.max(margin, dlg ? dlg.top : margin), innerHeight - h - margin);
+    this.big.style.top = `${Math.max(margin, top)}px`;
+    if (useLeft && dlg) { this.big.style.left = ''; this.big.style.right = `${innerWidth - dlg.left + gap}px`; }
+    else { this.big.style.right = ''; this.big.style.left = `${Math.round((innerWidth - w) / 2)}px`; }
+    this.big.hidden = false;
+  }
+
+  start(): void {
+    if (this.active) return;
+    this.active = true;
+    this.map.on('moveend', this.onMapChange);
+    this.map.on('styledata', this.onMapChange); // layer toggles
+    this.map.on('sourcedata', this.onMapChange); // day / range changes, tiles arriving
+    this.schedule(0);
+  }
+
+  stop(): void {
+    this.active = false;
+    this.big.hidden = true;
+    clearTimeout(this.timer);
+    this.map.off('moveend', this.onMapChange);
+    this.map.off('styledata', this.onMapChange);
+    this.map.off('sourcedata', this.onMapChange);
+  }
+
+  schedule(delay = 150): void {
+    if (!this.active) return;
+    clearTimeout(this.timer);
+    this.timer = window.setTimeout(() => void this.render(), delay);
+  }
+
+  private async render(): Promise<void> {
+    if (!this.active) return;
+    if (this.running) { this.again = true; return; }
+    this.running = true;
+    this.quietUntil = Infinity; // our own layer hiding / repaint must not re-trigger a preview
+    try {
+      const { o, aspect, note, basemapLabel } = this.get();
+      const out = await renderPreview(this.map, this.r, o, aspect, basemapLabel);
+      if (!this.active) return;
+      const dpr = window.devicePixelRatio || 1;
+      const w = Math.round((this.el.clientWidth || 300) * dpr);
+      const h = Math.round((w * out.height) / out.width);
+      if (this.canvas.width !== w || this.canvas.height !== h) { this.canvas.width = w; this.canvas.height = h; }
+      const ctx = this.canvas.getContext('2d')!;
+      ctx.imageSmoothingQuality = 'high';
+      ctx.clearRect(0, 0, w, h);
+      ctx.drawImage(out, 0, 0, w, h);
+      this.last = out;
+      if (this.hovering) this.showBig();
+      this.note.textContent = note ?? '';
+    } catch (e) {
+      this.note.textContent = (e as { name?: string })?.name === 'SecurityError'
+        ? 'No preview: this basemap does not allow exporting (no CORS).'
+        : 'Preview not available.';
+    } finally {
+      this.running = false;
+      this.quietUntil = performance.now() + 400;
+      if (this.again) { this.again = false; this.schedule(0); }
+    }
+  }
 }
 
 export function metresPerPixel(map: maplibregl.Map): number {
@@ -170,6 +334,7 @@ export class ScreenshotControl implements maplibregl.IControl {
   private busy = false;
   private statusEl = document.createElement('div');
   private actionBtns: HTMLButtonElement[] = [];
+  private preview!: ShotPreview;
 
   constructor(private host: ShotHost) {}
 
@@ -222,6 +387,14 @@ export class ScreenshotControl implements maplibregl.IControl {
     head.append(h, x);
     d.appendChild(head);
 
+    this.preview = new ShotPreview(this.map, this.r, () => ({
+      o: this.opts,
+      aspect: this.opts.res === 'fixed' ? FIXED_W / FIXED_H : null,
+      note: this.opts.res === 'fixed' ? `Fixed ${FIXED_W}×${FIXED_H}: the export may show a somewhat wider area.` : '',
+      basemapLabel: this.host.basemapLabel(),
+    }));
+    d.appendChild(this.preview.el);
+
     const text = (id: string, label: string, key: 'title' | 'subtitle', ph: string) => {
       const l = document.createElement('label');
       l.className = 'sh-field';
@@ -233,7 +406,7 @@ export class ScreenshotControl implements maplibregl.IControl {
       i.maxLength = 200;
       i.placeholder = ph;
       i.value = o[key];
-      i.oninput = () => { o[key] = i.value; saveOptions(o); };
+      i.oninput = () => { o[key] = i.value; saveOptions(o); this.preview.schedule(); };
       l.append(s, i);
       d.appendChild(l);
     };
@@ -242,12 +415,12 @@ export class ScreenshotControl implements maplibregl.IControl {
 
     const checks = document.createElement('div');
     checks.className = 'sh-checks';
-    const check = (key: 'legend' | 'time' | 'annotations' | 'scale' | 'north', label: string) => {
+    const check = (key: 'legend' | 'time' | 'annotations' | 'scale' | 'north' | 'compass', label: string) => {
       const l = document.createElement('label');
       const i = document.createElement('input');
       i.type = 'checkbox';
       i.checked = o[key];
-      i.onchange = () => { o[key] = i.checked; saveOptions(o); };
+      i.onchange = () => { o[key] = i.checked; saveOptions(o); this.preview.schedule(0); };
       l.append(i, document.createTextNode(label));
       checks.appendChild(l);
     };
@@ -256,6 +429,7 @@ export class ScreenshotControl implements maplibregl.IControl {
     check('annotations', 'Drawings');
     check('scale', 'Scale bar');
     check('north', 'North arrow');
+    check('compass', 'Compass rose');
     d.appendChild(checks);
 
     const row = document.createElement('div');
@@ -272,7 +446,7 @@ export class ScreenshotControl implements maplibregl.IControl {
         sel.appendChild(op);
       }
       sel.value = o[key];
-      sel.onchange = () => { (o as unknown as Record<string, string>)[key] = sel.value; saveOptions(o); };
+      sel.onchange = () => { (o as unknown as Record<string, string>)[key] = sel.value; saveOptions(o); this.preview.schedule(0); };
       l.append(s, sel);
       row.appendChild(l);
     };
@@ -326,11 +500,13 @@ export class ScreenshotControl implements maplibregl.IControl {
     this.dialog.hidden = false;
     this.button.setAttribute('aria-expanded', 'true');
     this.setStatus('');
+    this.preview.start();
     this.dialog.querySelector<HTMLElement>('#sh-in-title')?.focus();
   }
 
   private close() {
     document.removeEventListener('keydown', this.onDocKey);
+    this.preview.stop();
     this.dialog.hidden = true;
     this.button.setAttribute('aria-expanded', 'false');
     this.button.focus();
@@ -355,6 +531,7 @@ export class ScreenshotControl implements maplibregl.IControl {
       return;
     }
     this.setBusy(true);
+    this.preview.stop();
     this.setStatus('Rendering…');
     this.host.pause?.();
     const opts = { ...this.opts };
@@ -393,6 +570,7 @@ export class ScreenshotControl implements maplibregl.IControl {
       }
     } finally {
       this.setBusy(false);
+      if (!this.dialog.hidden) this.preview.start();
     }
   }
 
@@ -449,6 +627,14 @@ export type LegendRows = { group: string; items: { label: string; img: HTMLImage
 /** Map capture + overlay compositing, shared by the screenshot control and the video recorder. */
 export class ShotRenderer {
   constructor(private map: maplibregl.Map, private host: ShotHost) {}
+
+  private roseImg: { key: string; img: Promise<HTMLImageElement> } | null = null;
+  /** Rasterisable compass rose in the export palette (cached per colour pair). */
+  rose(fg: string, bg: string): Promise<HTMLImageElement> {
+    const key = fg + '|' + bg;
+    if (this.roseImg?.key !== key) this.roseImg = { key, img: loadSvg(roseSvgMarkup(fg, bg)) };
+    return this.roseImg.img;
+  }
 
   waitIdle(timeout = 4000): Promise<void> {
     const map = this.map;
@@ -693,26 +879,38 @@ export class ShotRenderer {
       ctx.stroke();
     }
 
-    // north arrow: top-right unless the box is there, else top-left
-    if (o.north) {
+    // north indicator: top-right unless the box is there, else top-left. The compass rose (which
+    // shows north itself) replaces the small arrow when both are ticked.
+    const onRight = !(boxRect && o.corner === 'tr');
+    if (o.compass) {
+      const D = 132 * u, R = D / 2;
+      const cx = onRight ? W - m - R : m + R;
+      const cy = topH + m + R;
+      const img = await this.rose(pal.fg, pal.bg);
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate((-info.bearing * Math.PI) / 180);
+      ctx.drawImage(img, -R, -R, D, D);
+      ctx.restore();
+    } else if (o.north) {
       const R = 25 * u;
-      const onRight = !(boxRect && o.corner === 'tr');
       const cx = onRight ? W - m - R : m + R;
       const cy = topH + m + R;
       card(cx - R, cy - R, R * 2, R * 2);
       ctx.save();
       ctx.translate(cx, cy);
       ctx.rotate((-info.bearing * Math.PI) / 180);
-      const tip = R * 0.52, half = R * 0.22;
+      // "N" + needle as one group centred in the card (y from -0.8R to +0.78R)
+      const top = -R * 0.38, joint = R * 0.2, bottom = R * 0.78, half = R * 0.22;
       ctx.fillStyle = '#d32f2f';
-      ctx.beginPath(); ctx.moveTo(0, -tip); ctx.lineTo(half, 0); ctx.lineTo(-half, 0); ctx.closePath(); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(0, top); ctx.lineTo(half, joint); ctx.lineTo(-half, joint); ctx.closePath(); ctx.fill();
       ctx.fillStyle = pal.muted;
-      ctx.beginPath(); ctx.moveTo(0, tip); ctx.lineTo(half, 0); ctx.lineTo(-half, 0); ctx.closePath(); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(0, bottom); ctx.lineTo(half, joint); ctx.lineTo(-half, joint); ctx.closePath(); ctx.fill();
       ctx.fillStyle = pal.fg;
       ctx.font = F(10, 700);
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('N', 0, -R * 0.78);
+      ctx.fillText('N', 0, -R * 0.6);
       ctx.restore();
     }
     return out;

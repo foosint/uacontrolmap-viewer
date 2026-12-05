@@ -1,7 +1,7 @@
 /* Play-mode video recording */
 .tc-rec { color: #d32f2f; }
 .tc-rec[hidden] { display: none; }
-.rec-dialog { width: 320px; }
+.rec-dialog { width: 380px; }
 .rec-dialog .sh-row { grid-template-columns: 1fr 1fr; }
 .rec-block { position: fixed; inset: 0; z-index: 19; background: rgba(0, 0, 0, 0.25); cursor: progress; }
 .rec-block[hidden], .rec-progress[hidden] { display: none; }

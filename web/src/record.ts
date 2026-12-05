@@ -7,7 +7,7 @@
  */
 import type * as maplibregl from 'maplibre-gl';
 import {
-  ShotError, ShotRenderer, basemapAttribution, loadOptions, metresPerPixel, saveOptions, utcStamp, visibleView,
+  ShotError, ShotPreview, ShotRenderer, basemapAttribution, loadOptions, metresPerPixel, saveOptions, utcStamp, visibleView,
   type ShotHost, type ShotOptions,
 } from './screenshot';
 import type { TimeState } from './ui/timeControl';
@@ -130,6 +130,7 @@ export class Recorder {
   private shot: ShotOptions = loadOptions();
   private vid: VideoOptions = loadVideoOptions();
   private form = document.createElement('div');
+  private preview!: ShotPreview;
   private progress = document.createElement('div');
   private bar = document.createElement('div');
   private barFill = document.createElement('div');
@@ -155,11 +156,13 @@ export class Recorder {
     this.dialog.hidden = false;
     this.setStatus('');
     this.updateEstimate();
+    this.preview.start();
     this.dialog.querySelector<HTMLElement>('#rec-in-title')?.focus();
   }
 
   private close(): void {
     if (this.busy) return;
+    this.preview.stop();
     this.dialog.hidden = true;
   }
 
@@ -192,6 +195,14 @@ export class Recorder {
 
     const f = this.form;
     const o = this.shot, v = this.vid;
+    // the video is composed like a fixed-size export (overlay scale from the frame width)
+    this.preview = new ShotPreview(this.map, this.renderer, () => ({
+      o: { ...this.shot, res: 'fixed' },
+      aspect: v.res === '720' || v.res === '1080' ? 16 / 9 : null,
+      note: v.res === '720' || v.res === '1080' ? 'Fixed video size: the recording may show a somewhat wider area.' : 'Shows the current day; the recording runs over the play range.',
+      basemapLabel: this.host.basemapLabel(),
+    }));
+    f.appendChild(this.preview.el);
     const text = (id: string, label: string, key: 'title' | 'subtitle') => {
       const l = document.createElement('label');
       l.className = 'sh-field';
@@ -202,7 +213,7 @@ export class Recorder {
       i.id = id;
       i.maxLength = 200;
       i.value = o[key];
-      i.oninput = () => { o[key] = i.value; saveOptions(o); };
+      i.oninput = () => { o[key] = i.value; saveOptions(o); this.preview.schedule(); };
       l.append(s, i);
       f.appendChild(l);
     };
@@ -211,12 +222,12 @@ export class Recorder {
 
     const checks = document.createElement('div');
     checks.className = 'sh-checks';
-    const check = (key: 'legend' | 'time' | 'annotations' | 'scale' | 'north', label: string) => {
+    const check = (key: 'legend' | 'time' | 'annotations' | 'scale' | 'north' | 'compass', label: string) => {
       const l = document.createElement('label');
       const i = document.createElement('input');
       i.type = 'checkbox';
       i.checked = o[key];
-      i.onchange = () => { o[key] = i.checked; saveOptions(o); };
+      i.onchange = () => { o[key] = i.checked; saveOptions(o); this.preview.schedule(0); };
       l.append(i, document.createTextNode(label));
       checks.appendChild(l);
     };
@@ -225,6 +236,7 @@ export class Recorder {
     check('annotations', 'Drawings');
     check('scale', 'Scale bar');
     check('north', 'North arrow');
+    check('compass', 'Compass rose');
     f.appendChild(checks);
 
     const row = document.createElement('div');
@@ -241,7 +253,7 @@ export class Recorder {
         sel.appendChild(op);
       }
       sel.value = get();
-      sel.onchange = () => { set(sel.value); saveOptions(o); this.saveVideo(); this.updateEstimate(); };
+      sel.onchange = () => { set(sel.value); saveOptions(o); this.saveVideo(); this.updateEstimate(); this.preview.schedule(0); };
       l.append(s, sel);
       row.appendChild(l);
     };
@@ -358,6 +370,7 @@ export class Recorder {
     if (estMB > 500 && !window.confirm(`The video will be roughly ${Math.round(estMB)} MB and is held in memory while encoding. Continue?`)) return;
 
     this.busy = true;
+    this.preview.stop();
     this.cancelled = false;
     this.form.hidden = true;
     this.progress.hidden = false;
@@ -453,6 +466,7 @@ export class Recorder {
       this.barFill.style.width = '0';
       this.dialog.setAttribute('aria-busy', 'false');
       this.busy = false;
+      if (!this.dialog.hidden) this.preview.start();
       this.startBtn.focus();
     }
   }

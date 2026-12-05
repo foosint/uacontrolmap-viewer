@@ -3,7 +3,7 @@
 .sh-btn[aria-expanded="true"] { background: var(--active-bg); color: var(--accent); }
 
 .sh-dialog {
-  position: fixed; z-index: 20; top: 10px; right: 58px; width: 304px; max-width: calc(100vw - 72px);
+  position: fixed; z-index: 20; top: 10px; right: 58px; width: 380px; max-width: calc(100vw - 72px);
   max-height: calc(100vh - 20px); overflow-y: auto;
   background: var(--bg); color: var(--fg); border: 1px solid var(--border); border-radius: var(--radius);
   box-shadow: 0 2px 12px var(--shadow-strong); padding: 10px 12px 12px; font-size: 12.5px;
@@ -30,3 +30,18 @@
 .sh-status.sh-err { color: var(--pressed-fg); }
 .sh-dialog :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .sh-dialog[aria-busy="true"] .sh-status { color: var(--fg); }
+
+/* live preview of the export (screenshot + video dialogs) */
+.sh-preview { margin: 0 0 8px; cursor: zoom-in; }
+.sh-preview canvas {
+  display: block; width: 100%; height: auto; min-height: 60px; border: 1px solid var(--border); border-radius: 4px;
+  background: repeating-conic-gradient(var(--hover-bg) 0 25%, transparent 0 50%) 0 0 / 12px 12px;
+}
+.sh-preview-note { min-height: 0; margin-top: 3px; font-size: 11px; color: var(--muted); }
+.sh-preview-note:empty { display: none; }
+.sh-preview-big {
+  position: fixed; z-index: 21; pointer-events: none; padding: 4px; border-radius: var(--radius);
+  background: var(--bg); border: 1px solid var(--border); box-shadow: 0 6px 24px var(--shadow-strong);
+}
+.sh-preview-big[hidden] { display: none; }
+.sh-preview-big canvas { display: block; }

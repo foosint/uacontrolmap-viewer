@@ -51,6 +51,35 @@ function buildRose(): SVGSVGElement {
   return svg;
 }
 
+/**
+ * The compass rose as a standalone SVG document (styles inlined, since a rasterised SVG image does
+ * not see the page CSS) — used by the screenshot / video export.
+ */
+export function roseSvgMarkup(fg: string, bg: string): string {
+  const svg = buildRose();
+  svg.setAttribute('xmlns', NS);
+  const style: Record<string, string> = {
+    'cr-ring': `fill:none;stroke:${fg};stroke-width:1.2;opacity:0.8`,
+    'cr-tick': `stroke:${fg};stroke-width:0.8;opacity:0.7`,
+    'cr-label': `fill:${fg};font:600 9px system-ui,sans-serif;paint-order:stroke;stroke:${bg};stroke-width:2.5px;stroke-linejoin:round`,
+    'cr-cross': `stroke:${fg};stroke-width:0.6;stroke-dasharray:2 3;opacity:0.4`,
+    'cr-needle': 'fill:#d32f2f;opacity:0.9',
+    'cr-center': `fill:${fg}`,
+  };
+  for (const el of svg.querySelectorAll<SVGElement>('[class]')) {
+    const cls = (el.getAttribute('class') ?? '').split(/\s+/);
+    let css = cls.map((c) => style[c] ?? '').join(';');
+    if (cls.includes('cr-face')) css += `;fill:${bg};fill-opacity:0.82`;
+    if (cls.includes('cr-inner')) css += ';stroke-width:0.8;opacity:0.35';
+    if (cls.includes('cr-major')) css += ';stroke-width:1.3;opacity:0.95';
+    if (cls.includes('cr-card')) css += ';font-size:12px;font-weight:700';
+    if (cls.includes('cr-north')) css += ';fill:#d32f2f';
+    el.setAttribute('style', css);
+    el.removeAttribute('class');
+  }
+  return new XMLSerializer().serializeToString(svg);
+}
+
 export class CompassControl implements maplibregl.IControl {
   private map?: maplibregl.Map;
   private container = document.createElement('div');

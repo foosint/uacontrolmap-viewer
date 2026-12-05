@@ -763,3 +763,8 @@ button, .maplibregl-ctrl-group button {
   white-space: normal; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
 }
 .lc-tip[hidden] { display: none; }
+
+/* centre SVG icons in all map-control buttons (MapLibre's `.maplibregl-ctrl-group button
+   { display:block }` otherwise wins and the inline svg sits on the text baseline, ~4 px high) */
+:root:root .maplibregl-ctrl-group > button:is(.bm-btn, .tl-btn, .sh-btn) { display: flex; align-items: center; justify-content: center; }
+:root:root .maplibregl-ctrl-group > button > svg { display: block; flex: none; }
