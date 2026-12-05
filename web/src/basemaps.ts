@@ -73,6 +73,62 @@ export const BASEMAPS: readonly Basemap[] = [
 
 export const DEFAULT_BASEMAP = 'osm';
 
+// ---- map label size ------------------------------------------------------------------------
+// Vector basemaps: every symbol layer's text-size is multiplied. Raster basemaps have their text
+// baked into the tiles: those with labels are shown magnified (tileSize > 256 = lower tile zoom).
+
+export const LABEL_SCALES: [number, string][] = [[1, 'Normal'], [1.3, 'Large'], [1.6, 'Extra large']];
+const LABEL_KEY = 'uacm.labelScale';
+/** Raster sources whose tiles carry place names (satellite imagery itself is never magnified). */
+const LABELLED_RASTERS = new Set(['osm', 'topo', 'cyclosm', 'esri-labels']);
+
+let labelScale = (() => {
+  const v = Number(localStorage.getItem(LABEL_KEY));
+  return LABEL_SCALES.some(([f]) => f === v) ? v : 1.3; // default: large (the source maps' labels are tiny)
+})();
+export const getLabelScale = () => labelScale;
+export function setLabelScale(f: number) {
+  labelScale = f;
+  try { localStorage.setItem(LABEL_KEY, String(f)); } catch { /* private mode */ }
+}
+
+type Json = unknown;
+const r2 = (x: number) => Math.round(x * 100) / 100;
+/** Multiply a text-size value: number, legacy {stops}, or interpolate / step expression (zoom must stay top-level). */
+function scaleSize(v: Json, f: number): Json {
+  if (typeof v === 'number') return r2(v * f);
+  if (Array.isArray(v)) {
+    const op = v[0];
+    if (op === 'interpolate' || op === 'interpolate-hcl' || op === 'interpolate-lab') {
+      return [op, v[1], v[2], ...v.slice(3).map((x, i) => (i % 2 === 1 ? scaleSize(x, f) : x))];
+    }
+    if (op === 'step') return ['step', v[1], scaleSize(v[2], f), ...v.slice(3).map((x, i) => (i % 2 === 1 ? scaleSize(x, f) : x))];
+    if (op === 'literal') return v;
+    return ['*', v, f];
+  }
+  if (v && typeof v === 'object' && Array.isArray((v as { stops?: unknown }).stops)) {
+    const o = v as { stops: [Json, Json][] };
+    return { ...o, stops: o.stops.map(([z, x]) => [z, scaleSize(x, f)]) };
+  }
+  return v;
+}
+
+/** MapLibre transformStyle: applied to every basemap style as it loads (initial and on switch). */
+export const transformLabels: maplibregl.TransformStyleFunction = (_prev, next) => {
+  const f = labelScale;
+  if (f === 1) return next;
+  const sources = { ...next.sources };
+  for (const [id, src] of Object.entries(sources)) {
+    if (src.type === 'raster' && LABELLED_RASTERS.has(id)) sources[id] = { ...src, tileSize: Math.round((src.tileSize ?? 256) * f) };
+  }
+  const layers = next.layers.map((l) => {
+    if (l.type !== 'symbol' || !l.layout || !('text-field' in l.layout)) return l;
+    const size = (l.layout as Record<string, Json>)['text-size'] ?? 16; // MapLibre default
+    return { ...l, layout: { ...l.layout, 'text-size': scaleSize(size, f) } } as typeof l;
+  });
+  return { ...next, sources, layers };
+};
+
 export const basemapById = (id: string | undefined): Basemap =>
   BASEMAPS.find((b) => b.id === id) ?? BASEMAPS[0];
 
@@ -114,13 +170,31 @@ export class BasemapControl implements maplibregl.IControl {
       input.checked = b.id === this.current;
       input.onchange = () => {
         this.current = b.id;
-        map.setStyle(b.style, { diff: false }); // full reload => 'style.load' re-installs overlays
+        map.setStyle(b.style, { diff: false, transformStyle: transformLabels }); // full reload => 'style.load' re-installs overlays
         this.onChange(b);
         this.close();
       };
       label.append(input, document.createTextNode(' ' + b.label));
       this.menu.appendChild(label);
     }
+    // label size for all basemaps (re-applies the current style through transformLabels)
+    const size = document.createElement('label');
+    size.className = 'bm-size';
+    const sel = document.createElement('select');
+    for (const [f, t] of LABEL_SCALES) {
+      const op = document.createElement('option');
+      op.value = String(f);
+      op.textContent = t;
+      sel.appendChild(op);
+    }
+    sel.value = String(getLabelScale());
+    sel.onchange = () => {
+      setLabelScale(Number(sel.value));
+      map.setStyle(basemapById(this.current).style, { diff: false, transformStyle: transformLabels });
+    };
+    size.title = 'Size of place names on the basemap. Raster maps (OpenStreetMap, OpenTopoMap, CyclOSM, Esri names) are magnified, which also enlarges roads and symbols.';
+    size.append(document.createTextNode('Label size'), sel);
+    this.menu.appendChild(size);
     c.append(this.button, this.menu);
     document.addEventListener('mousedown', this.onDocDown);
     document.addEventListener('keydown', this.onKey);

@@ -8,6 +8,8 @@ export interface SearchOptions {
   placeholder?: string;
   maxResults?: number;
   onSelect: (id: string) => void;
+  /** Extra items computed from the raw query, shown first (e.g. "Go to coordinates"). */
+  extra?: (query: string) => SearchItem[];
 }
 
 export interface Search {
@@ -53,10 +55,12 @@ export function createSearch(parent: HTMLElement, opts: SearchOptions): Search {
     list.replaceChildren();
     active = -1;
     if (!q) return close();
-    shown = items.filter((i) => i.label.toLowerCase().includes(q)).slice(0, max);
+    const pre = opts.extra?.(input.value.trim()) ?? [];
+    shown = [...pre, ...items.filter((i) => i.label.toLowerCase().includes(q))].slice(0, max);
     for (const item of shown) {
       const li = document.createElement('li');
       li.textContent = item.label;
+      if (item.id.startsWith('coord:')) li.className = 'search-coord';
       li.onmousedown = (e) => {
         e.preventDefault();
         choose(item);

@@ -768,3 +768,11 @@ button, .maplibregl-ctrl-group button {
    { display:block }` otherwise wins and the inline svg sits on the text baseline, ~4 px high) */
 :root:root .maplibregl-ctrl-group > button:is(.bm-btn, .tl-btn, .sh-btn) { display: flex; align-items: center; justify-content: center; }
 :root:root .maplibregl-ctrl-group > button > svg { display: block; flex: none; }
+
+/* basemap menu: label size row */
+.bm-size { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--border); white-space: nowrap; }
+.bm-size select { font: inherit; padding: 1px 4px; border: 1px solid var(--border); border-radius: 4px; background: var(--input-bg, var(--bg)); color: var(--fg); }
+
+/* jump-to-coordinates: search entry + map pin */
+.search li.search-coord { font-weight: 500; }
+.coord-pin { border: 0; padding: 0; background: none; cursor: pointer; line-height: 0; filter: drop-shadow(0 1px 2px rgba(0,0,0,.4)); }

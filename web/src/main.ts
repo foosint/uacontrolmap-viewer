@@ -15,9 +15,10 @@ import { UnitAnimator, type AnimParams } from './unitAnim';
 import { densify, densifyLine } from './geodesic';
 import { createLayerControl, type LayerControl } from './ui/layerControl';
 import { createSearch } from './ui/search';
+import { fmtCoords, parseCoords, type LatLon } from './coords';
 import { createSidebar } from './ui/sidebar';
 import { createModal } from './ui/modal';
-import { BasemapControl, DEFAULT_BASEMAP, basemapById } from './basemaps';
+import { BasemapControl, DEFAULT_BASEMAP, basemapById, transformLabels } from './basemaps';
 import { DataStore, dayToIso, isoToDay, type GeoRow } from './data';
 import { fmtDate, fmtMonth, fmtRange } from './dates';
 import { OverlayLayers, TOGGLES, type ToggleId } from './mapLayers';
@@ -107,6 +108,7 @@ let basemapId = url.bm ?? DEFAULT_BASEMAP; // standard OpenStreetMap in both the
 const map = new maplibregl.Map({
   container: 'map',
   style: basemapById(basemapId).style,
+  transformStyle: transformLabels, // larger basemap place names (see basemaps.ts)
   center: url.view ? [url.view[2], url.view[1]] : [36.5, 48.3],
   zoom: url.view?.[0] ?? 6,
   maxPitch: 85, // deep tilt for the 3D terrain view (default 60)
@@ -176,6 +178,23 @@ createContextMenu(map, {
 map.addControl(new maplibregl.NavigationControl({ visualizePitch: false }), 'top-right');
 const compass = new CompassControl(); // compass rose with degrees, docked top-left (toggle below the zoom buttons)
 map.addControl(compass, 'top-right');
+
+/** Jump to coordinates and mark the spot (pin stays until clicked or the next jump). */
+let coordMarker: maplibregl.Marker | null = null;
+function goToCoords(c: LatLon) {
+  coordMarker?.remove();
+  const el = document.createElement('div'); // not a <button>: the global button hover style would paint a box
+  el.tabIndex = 0;
+  el.setAttribute('role', 'button');
+  el.className = 'coord-pin';
+  el.title = `${fmtCoords(c)} (click to remove)`;
+  el.setAttribute('aria-label', `Marked position ${fmtCoords(c)}, click to remove`);
+  el.innerHTML = '<svg viewBox="0 0 24 24" width="30" height="30" aria-hidden="true"><path d="M12 2a7 7 0 0 0-7 7c0 5 7 13 7 13s7-8 7-13a7 7 0 0 0-7-7z" fill="#d32f2f" stroke="#fff" stroke-width="1.5"/><circle cx="12" cy="9" r="2.6" fill="#fff"/></svg>';
+  el.onclick = (e) => { e.stopPropagation(); coordMarker?.remove(); coordMarker = null; };
+  el.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); el.click(); } };
+  coordMarker = new maplibregl.Marker({ element: el, anchor: 'bottom' }).setLngLat([c.lon, c.lat]).addTo(map);
+  map.flyTo({ center: [c.lon, c.lat], zoom: Math.max(map.getZoom(), 11) });
+}
 
 /** Turn a layer or display option on/off (layer panel + option buttons share this). */
 function setToggle(id: string, checked: boolean) {
@@ -877,9 +896,19 @@ if (import.meta.env.DEV) {
   time = url.time ?? { mode: 'day', date: max };
 
   createSearch(sidebar.searchEl, {
-    placeholder: 'Search unit…',
+    placeholder: 'Search unit or coordinates…',
     items: store.units.map((u, i) => ({ id: String(i), label: `${u.p[u.p.length - 1][2]} (${u.s.toUpperCase()})` })),
+    // typed / pasted coordinates (decimal, DMS, map links) -> "Go to" entry on top
+    extra: (q) => {
+      const c = parseCoords(q);
+      return c ? [{ id: `coord:${c.lat},${c.lon}`, label: `📍 Go to ${fmtCoords(c)}` }] : [];
+    },
     onSelect: (id) => {
+      if (id.startsWith('coord:')) {
+        const [lat, lon] = id.slice(6).split(',').map(Number);
+        goToCoords({ lat, lon });
+        return;
+      }
       const uid = Number(id);
       selectUnit(uid, true);
     },
