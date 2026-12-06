@@ -12,6 +12,8 @@ export interface Manifest {
   last: number;
   days: number[];
   counts: Record<string, number>;
+  /** Fortification lines (uacm forts): source repo, latest source commit date, per-type commit. */
+  forts?: { source: string; updated: string; types: Record<string, { date: string; lines: number; sha: string }> };
 }
 
 /** [from, to, name, sidc, customText?] */
@@ -38,15 +40,6 @@ interface AreaIndex {
 
 /** [day, side 0=ru 1=ua, lon, lat, description] */
 export type GeoRow = [number, 0 | 1, number, number, string];
-
-/** Fortification subtype from the source placemark name (unnamed sets = general lines). */
-export type FortType = 'trench' | 'tankditch' | 'dragonteeth' | 'other';
-export function fortType(name: string): FortType {
-  if (/trench/i.test(name)) return 'trench';
-  if (/tank\s*-?\s*ditch/i.test(name)) return 'tankditch';
-  if (/dragon\s*'?s?\s*teeth|dragonteeth/i.test(name)) return 'dragonteeth';
-  return 'other';
-}
 
 export const DAY_MS = 86_400_000;
 export const dayToIso = (d: number) => new Date(d * DAY_MS).toISOString().slice(0, 10);
@@ -202,19 +195,6 @@ export class DataStore {
     } catch { /* best effort */ }
   }
 
-  /**
-   * Latest day <= d whose area set contains fortification lines (the source map stopped carrying
-   * them in mid-2025; fortifications don't vanish, so later days show the last mapped set).
-   */
-  lastFortDay(d: number): number | null {
-    let best: number | null = null;
-    for (const [day, s] of this.areaIndex.days) {
-      if (day > d) break;
-      if (this.areaIndex.sets[s].some((f) => f[0] === 'fortification')) best = day;
-    }
-    return best;
-  }
-
   private async features(refs: AreaRef[], extra: Record<string, unknown> = {}): Promise<GeoJSON.Feature[]> {
     return Promise.all(refs.map(async ([group, name, side, si, hash]) => {
       const [line, lineOpacity, width, fill, fillOpacity] = this.areaIndex.styles[si];
@@ -222,7 +202,7 @@ export class DataStore {
         type: 'Feature' as const,
         geometry: await this.geometry(hash),
         properties: {
-          group, name, side, fort: group === 'fortification' ? fortType(name) : '',
+          group, name, side,
           line: line ?? fill ?? '#000000', lineOpacity, width: Math.max(1, width),
           fill: fill ?? line ?? '#000000', fillOpacity, ...extra,
         },
@@ -230,29 +210,13 @@ export class DataStore {
     }));
   }
 
-  /**
-   * Fortifications are STATIC data (not time-sensitive): always the latest available set,
-   * whatever day is shown. The source map stopped carrying them in mid-2025, so this is the last
-   * day that has any. Cached after the first call.
-   */
-  private fortRefs: AreaRef[] | null = null;
-  latestFortifications(): { day: number | null; refs: AreaRef[] } {
-    if (!this.fortRefs) {
-      const day = this.lastFortDay(Infinity);
-      this.fortDay = day;
-      this.fortRefs = day === null ? [] : this.areaIndex.sets[this.areaSetAt(day)].filter((f) => f[0] === 'fortification');
-    }
-    return { day: this.fortDay, refs: this.fortRefs };
-  }
-  private fortDay: number | null = null;
-
-  /** Areas + front line of the available day <= d, plus the static (latest) fortifications. */
+  /** Areas + front line of the available day <= d (fortifications: separate files, see mapLayers). */
   async areasAt(d: number): Promise<GeoJSON.FeatureCollection> {
     const days = this.areaIndex.days;
     let set = days[0]?.[1];
     for (const [day, s] of days) { if (day <= d) set = s; else break; }
     const refs = (set === undefined ? [] : this.areaIndex.sets[set]).filter((f) => f[0] !== 'fortification');
-    const feats = await this.features([...refs, ...this.latestFortifications().refs]);
+    const feats = await this.features(refs); // older data may still list KMZ fortification lines: filtered above
     return { type: 'FeatureCollection', features: feats };
   }
 

@@ -66,10 +66,10 @@ const SYMBOLS: Record<string, string> = {
   'ref-rivers': '<path d="M1 7 Q4 2 7 6 T13 6 T17 4" fill="none" stroke="#2b7bb9" stroke-width="1.8" stroke-linecap="round"/>',
   'ref-rail': line('#555', 2) + '<line x1="1" y1="6" x2="17" y2="6" stroke="#fff" stroke-width="1" stroke-dasharray="2 2"/>',
   'ref-oblasts': line('#6d4c8d', 1.4, 'stroke-dasharray="3 2"'),
-  'fort-trench': line('#e65100', 1.4),
-  'fort-tankditch': line('#795548', 3),
-  'fort-dragonteeth': line('#546e7a', 3, 'stroke-dasharray="1 2.4" stroke-linecap="round"'),
-  'fort-other': line('#e65100', 1.6, 'stroke-dasharray="4 2"'),
+  // fortifications: bright core on a dark casing (as drawn on the map)
+  'fort-ditches': line('#2b1d00', 3, 'stroke-linecap="round"') + line('#ffc300', 1.5, 'stroke-linecap="round"'),
+  'fort-teeth': line('#00323a', 3, 'stroke-linecap="round"') + line('#00fff8', 1.7, 'stroke-dasharray="0.1 3" stroke-linecap="round"'),
+  'fort-wire': line('#1e1e1e', 2.4, 'stroke-linecap="round"') + line('#e6e6e6', 0.9, 'stroke-dasharray="3 1.8"'),
 };
 
 /** (?) explanations for rows that need one (zoom limits, modes, data caveats). */
@@ -89,10 +89,9 @@ const INFO: Record<string, string> = {
   "ref-rivers": "Drawn from zoom level 5 on; river names appear from zoom 9.",
   "ref-rail": "Only drawn from zoom level 6 on: zoom in to see it.",
   "ref-oblasts": "Oblast (region) borders; names are shown between zoom levels 5 and 9.",
-  "fort-trench": "Only drawn from zoom level 7 on: zoom in to see it. Static data: always the latest mapped set, no day-by-day history.",
-  "fort-tankditch": "Only drawn from zoom level 7 on: zoom in to see it. Static data: always the latest mapped set, no day-by-day history.",
-  "fort-dragonteeth": "Only drawn from zoom level 7 on: zoom in to see it. Static data: always the latest mapped set, no day-by-day history.",
-  "fort-other": "Only drawn from zoom level 7 on: zoom in to see it. Static data: always the latest mapped set, no day-by-day history."
+  "fort-ditches": "Static data (the same for every date) by Playfra (github.com/playframap), checked for updates twice a day. Only drawn from zoom level 7 on: zoom in to see it. Loaded on first use (a few MB).",
+  "fort-teeth": "Static data (the same for every date) by Playfra (github.com/playframap), checked for updates twice a day. Only drawn from zoom level 7 on: zoom in to see it. Loaded on first use (a few MB).",
+  "fort-wire": "Static data (the same for every date) by Playfra (github.com/playframap), checked for updates twice a day. Only drawn from zoom level 7 on: zoom in to see it. Loaded on first use (a few MB)."
 };
 
 /** Groups + rows (with legend symbol SVG snippets), shared with the screenshot legend. */
@@ -124,11 +123,10 @@ export const LEGEND_GROUPS: GroupDef[] = [
     { id: 'ref-rail', label: 'Railways (UA)' },
     { id: 'ref-oblasts', label: 'Oblast borders (UA/RU)' },
   ] },
-  { id: 'forts', name: 'Fortifications', collapsed: true, rows: [
-    { id: 'fort-trench', label: 'Trenches' },
-    { id: 'fort-tankditch', label: 'Tank ditches' },
-    { id: 'fort-dragonteeth', label: "Dragon's teeth" },
-    { id: 'fort-other', label: 'General' },
+  { id: 'forts', name: 'Fortifications by Playfra', collapsed: true, rows: [
+    { id: 'fort-ditches', label: 'Anti-tank ditches' },
+    { id: 'fort-teeth', label: "Dragon's teeth" },
+    { id: 'fort-wire', label: 'Barbed wire' },
   ] },
 ].map((g) => ({ ...g, rows: g.rows.map((r) => ({ ...r, sym: SYMBOLS[r.id], info: INFO[r.id] })) }));
 

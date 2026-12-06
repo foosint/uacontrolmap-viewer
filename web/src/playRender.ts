@@ -50,7 +50,8 @@ export class PlayRenderer {
         id: 'front-morph', type: 'line', source: 'frontMorph',
         layout: { 'line-join': 'round', 'line-cap': 'round', visibility: 'none' },
         paint: {
-          'line-color': ['get', 'color'],
+          // satellite basemaps: bright red (see OverlayLayers.setImagery)
+          'line-color': ['case', ['boolean', ['global-state', 'imagery'], false], '#ff1f1f', ['get', 'color']],
           'line-opacity': ['get', 'alpha'],
           'line-width': ['interpolate', ['linear'], ['zoom'], 5, 1.5, 12, 4],
         },

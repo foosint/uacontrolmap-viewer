@@ -776,3 +776,7 @@ button, .maplibregl-ctrl-group button {
 /* jump-to-coordinates: search entry + map pin */
 .search li.search-coord { font-weight: 500; }
 .coord-pin { border: 0; padding: 0; background: none; cursor: pointer; line-height: 0; filter: drop-shadow(0 1px 2px rgba(0,0,0,.4)); }
+
+/* layer group headlines: bold, full contrast (black in light, white in dark mode) */
+:root:root .lc-gname { color: #000; font-weight: 700; }
+:root:root[data-theme="dark"] .lc-gname { color: #fff; }

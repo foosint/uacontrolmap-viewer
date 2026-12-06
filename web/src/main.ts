@@ -20,7 +20,7 @@ import { createSidebar } from './ui/sidebar';
 import { createModal } from './ui/modal';
 import { BasemapControl, DEFAULT_BASEMAP, basemapById, transformLabels } from './basemaps';
 import { DataStore, dayToIso, isoToDay, type GeoRow } from './data';
-import { fmtDate, fmtMonth, fmtRange } from './dates';
+import { fmtDate, fmtRange } from './dates';
 import { OverlayLayers, TOGGLES, type ToggleId } from './mapLayers';
 import { applyTheme, currentTheme, initialTheme, isDarkTheme, nextTheme, syncThemeButton } from './theme';
 import { findEmbeds, renderEmbedBlock } from './embeds';
@@ -39,7 +39,7 @@ maplibregl.setWorkerUrl(maplibreWorkerUrl);
 applyTheme(initialTheme());
 
 /** Toggles that are off by default and only on when explicitly listed in the URL (`on=`). */
-const OPT_IN = ['unit-labels', 'frontline-smooth', 'terrain', 'terrain-true', 'ref-hillshade', 'ref-rivers', 'ref-rail', 'ref-oblasts'];
+const OPT_IN = ['unit-labels', 'frontline-smooth', 'terrain', 'terrain-true', 'ref-hillshade', 'ref-rivers', 'ref-rail', 'ref-oblasts', 'fort-ditches', 'fort-teeth', 'fort-wire'];
 
 // ---------- URL state -------------------------------------------------------
 interface UrlState { time?: TimeState; view?: [number, number, number]; off?: string[]; bm?: string }
@@ -114,7 +114,9 @@ const map = new maplibregl.Map({
   maxPitch: 85, // deep tilt for the 3D terrain view (default 60)
   attributionControl: false,
 });
-const basemapCtrl = new BasemapControl(basemapId, (b) => { basemapId = b.id; persist(); });
+/** Satellite basemaps: bright red front line, light oblast borders on a dark band. */
+const isImagery = (id: string) => id === 'esri' || id === 'esri-labels';
+const basemapCtrl = new BasemapControl(basemapId, (b) => { basemapId = b.id; layers.setImagery(isImagery(b.id)); persist(); });
 map.addControl(basemapCtrl, 'top-right');
 const tools = new ToolsControl(); // measure, arrows, … (top-right order: basemap, tools, zoom)
 map.addControl(tools, 'top-right');
@@ -170,6 +172,11 @@ createContextMenu(map, {
       { label: 'Reset view', action: () => map.flyTo({ center: [36.5, 48.3], zoom: 6, bearing: 0, pitch: off.has('terrain') ? 0 : 55 }) },
       { label: 'Center map here', action: () => map.easeTo({ center: e.lngLat }) },
       { label: 'Copy coordinates', hint: coords, action: () => void navigator.clipboard?.writeText(coords) },
+      {
+        // pin at the clicked point, in a new tab
+        label: 'Open in Google Maps', hint: '↗',
+        action: () => void window.open(`https://www.google.com/maps/search/?api=1&query=${lat.toFixed(6)},${lng.toFixed(6)}`, '_blank', 'noopener'),
+      },
       { label: compass.isShown() ? 'Hide compass' : 'Show compass', action: () => compass.toggle() },
     );
     return items;
@@ -218,6 +225,7 @@ map.once('load', collapseAttribution);
 
 const layers = new OverlayLayers(map);
 layers.setTheme(isDarkTheme());
+layers.setImagery(isImagery(basemapId));
 const store = new DataStore();
 store.onUkraine = (g) => layers.setUkraine(g);
 const off = new Set<string>(url.off ?? TOGGLES.filter((t) => !t.checked).map((t) => t.id));
@@ -917,11 +925,13 @@ if (import.meta.env.DEV) {
     layers: TOGGLES.map((t) => ({ id: t.id, label: t.label, checked: !off.has(t.id) })),
     onToggle: (id, checked) => setToggle(id, checked),
   });
-  // fortifications are static: show how current the (latest) dataset is
-  const fd = store.latestFortifications().day;
-  if (fd !== null) {
-    layerCtl.setGroupNote('forts', `mapped until ${fmtMonth(fd)}`,
-      `Static data: the latest available fortification set (last mapped ${fmtDate(fd)}), shown for every date`);
+  // fortifications are static: show how current the source data is (last change in the source repo)
+  const forts = store.manifest.forts;
+  if (forts) {
+    layers.fortUrl = (t) => new URL(`./data/forts/${t}.json?v=${forts.types[t]?.sha ?? ''}`, location.href).href;
+    const fd = isoToDay(forts.updated.slice(0, 10));
+    layerCtl.setGroupNote('forts', `updated ${fmtDate(fd)}`,
+      `Static data by Playfra (github.com/playframap/playframap.github.io), shown for every date. Source last updated ${fmtDate(fd)}; checked twice a day.`);
   }
   for (const t of TOGGLES) layers.toggle(t.id, !off.has(t.id));
   // 3D restored from the URL: tilt so the relief is actually visible

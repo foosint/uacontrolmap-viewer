@@ -11,9 +11,10 @@ export function symbolStyle(dark: boolean) {
     ? { size: 22, outlineWidth: 3, outlineColor: '#000', modifierColor: '#fff', infoColor: '#fff' }
     : { size: 22, outlineWidth: 3, outlineColor: 'white' };
 }
-import type { FortType } from './data';
-
-const FORT_TYPES: FortType[] = ['trench', 'tankditch', 'dragonteeth', 'other'];
+/** Fortification line types (data/forts/<type>.json, see pipeline/uacm/forts.py). */
+export const FORT_TYPES = ['ditches', 'teeth', 'wire'] as const;
+export type FortType = (typeof FORT_TYPES)[number];
+const FORT_ATTRIBUTION = 'Fortifications by <a href="https://github.com/playframap/playframap.github.io" target="_blank" rel="noopener">Playfra</a>';
 
 /** Toggleable layer ids exposed in the layer panel. */
 /** Layer toggles; `checked` = default for a fresh visit (no `off=` in the URL). */
@@ -42,10 +43,9 @@ export const TOGGLES = [
   { id: 'ref-rivers', label: 'Rivers (UA)', checked: false },
   { id: 'ref-rail', label: 'Railways (UA)', checked: false },
   { id: 'ref-oblasts', label: 'Oblast borders (UA/RU)', checked: false },
-  { id: 'fort-trench', label: 'Trenches', checked: false },
-  { id: 'fort-tankditch', label: 'Tank ditches', checked: false },
-  { id: 'fort-dragonteeth', label: "Dragon's teeth", checked: false },
-  { id: 'fort-other', label: 'Fortifications (general)', checked: false },
+  { id: 'fort-ditches', label: 'Anti-tank ditches', checked: false },
+  { id: 'fort-teeth', label: "Dragon's teeth", checked: false },
+  { id: 'fort-wire', label: 'Barbed wire', checked: false },
   { id: 'geos-ru', label: 'Geolocations RU', checked: true },
   { id: 'geos-ua', label: 'Geolocations UA', checked: true },
   { id: 'heat-ru', label: 'Heatmap RU (range)', checked: false },
@@ -76,6 +76,12 @@ export class OverlayLayers {
   private blendToken = 0;
   private pendingAreas: GeoJSON.FeatureCollection | null = null;
   private enabled = new Set<ToggleId>(TOGGLES.filter((t) => t.checked).map((t) => t.id));
+  /** Fortification files are large: each is fetched only once its toggle is first switched on. */
+  private fortLoaded = new Set<FortType>();
+  /** URL of a fortification file (set from the manifest, carries a cache-busting version). */
+  fortUrl: (t: FortType) => string = (t) => new URL(`./data/forts/${t}.json`, location.href).href;
+  /** Satellite basemap: brighter red front line, high-contrast oblast borders (see setImagery). */
+  private imagery = false;
 
   constructor(private map: maplibregl.Map) {
     map.on('style.load', () => this.install());
@@ -96,8 +102,26 @@ export class OverlayLayers {
     (this.map.getSource(source) as maplibregl.GeoJSONSource | undefined)?.setData(fc);
   }
 
+  /** Imagery basemaps (Esri satellite): make the front line stand out against the photo. */
+  setImagery(on: boolean) {
+    this.imagery = on;
+    if (this.map.isStyleLoaded()) this.map.setGlobalStateProperty('imagery', on);
+    this.applyRefTheme();
+  }
+
+  private loadForts() {
+    for (const t of FORT_TYPES) {
+      if (!this.enabled.has(`fort-${t}` as ToggleId) || this.fortLoaded.has(t)) continue;
+      const src = this.map.getSource(`fort-${t}`) as maplibregl.GeoJSONSource | undefined;
+      if (!src) continue;
+      this.fortLoaded.add(t);
+      src.setData(this.fortUrl(t));
+    }
+  }
+
   toggle(id: ToggleId, on: boolean) {
     if (on) this.enabled.add(id); else this.enabled.delete(id);
+    if (id.startsWith('fort-')) this.loadForts();
     if (id === 'terrain' || id === 'terrain-true') this.applyTerrain();
     this.applyFilters();
   }
@@ -174,9 +198,13 @@ export class OverlayLayers {
     m.setPaintProperty('ref-rivers-label', 'text-halo-color', d ? '#14161a' : '#fff');
     m.setPaintProperty('ref-rail', 'line-color', d ? '#b0b5bb' : '#4a4a4a');
     m.setPaintProperty('ref-rail-hatch', 'line-color', d ? '#14161a' : '#fff');
-    m.setPaintProperty('ref-oblasts', 'line-color', d ? '#b39ddb' : '#6d4c8d');
-    m.setPaintProperty('ref-oblast-labels', 'text-color', d ? '#c4b5e0' : '#6d4c8d');
-    m.setPaintProperty('ref-oblast-labels', 'text-halo-color', d ? '#14161a' : '#fff');
+    // satellite: light dashes on a dark casing (the purple vanishes in the imagery), white labels
+    const sat = this.imagery;
+    m.setPaintProperty('ref-oblasts', 'line-color', sat ? '#f3e8ff' : d ? '#b39ddb' : '#6d4c8d');
+    m.setPaintProperty('ref-oblasts', 'line-width', ['interpolate', ['linear'], ['zoom'], 3, sat ? 1.1 : 0.8, 10, sat ? 2.4 : 2]);
+    m.setPaintProperty('ref-oblast-labels', 'text-color', sat ? '#ffffff' : d ? '#c4b5e0' : '#6d4c8d');
+    m.setPaintProperty('ref-oblast-labels', 'text-halo-color', sat ? '#2a1840' : d ? '#14161a' : '#fff');
+    m.setPaintProperty('ref-oblast-labels', 'text-opacity', sat ? 1 : 0.85);
   }
 
   /** De jure Ukraine polygon: clips rivers and railways to Ukraine. */
@@ -353,9 +381,12 @@ export class OverlayLayers {
     m.setFilter('areas-line', ['all', ['==', ['get', 'group'], 'area'], inSides('areas')]);
     m.setLayoutProperty('frontline', 'visibility', vis(this.enabled.has('frontline') && !this.suppressed.has('frontline')));
     m.setLayoutProperty('frontline-start', 'visibility', vis(this.enabled.has('frontline')));
-    const refVis: [ToggleId, string[]][] = [['ref-hillshade', ['ref-hillshade']], ['ref-rivers', ['ref-rivers', 'ref-rivers-label']], ['ref-rail', ['ref-rail', 'ref-rail-hatch']], ['ref-oblasts', ['ref-oblasts', 'ref-oblast-labels']]];
+    const refVis: [ToggleId, string[]][] = [['ref-hillshade', ['ref-hillshade']], ['ref-rivers', ['ref-rivers', 'ref-rivers-label']], ['ref-rail', ['ref-rail', 'ref-rail-hatch']], ['ref-oblasts', ['ref-oblasts-casing', 'ref-oblasts', 'ref-oblast-labels']]];
     for (const [t, ids] of refVis) for (const id of ids) if (m.getLayer(id)) m.setLayoutProperty(id, 'visibility', vis(this.enabled.has(t)));
-    for (const f of FORT_TYPES) m.setLayoutProperty(`fort-${f}`, 'visibility', vis(this.enabled.has(`fort-${f}` as ToggleId)));
+    for (const f of FORT_TYPES) {
+      const on = vis(this.enabled.has(`fort-${f}` as ToggleId));
+      for (const id of [`fort-${f}-casing`, `fort-${f}`]) m.setLayoutProperty(id, 'visibility', on);
+    }
     m.setLayoutProperty('changes-fill', 'visibility', vis(this.enabled.has('changes')));
     m.setFilter('geos', inSides('geos'));
     if (m.getLayer('geos-heat')) {
@@ -412,6 +443,12 @@ export class OverlayLayers {
       id: 'ref-rail-hatch', type: 'line', source: 'ofm', 'source-layer': 'transportation', minzoom: 6, layout: { ...none, 'line-join': 'round' },
       paint: { 'line-color': '#fff', 'line-width': ['interpolate', ['linear'], ['zoom'], 6, 0.5, 10, 0.9, 14, 1.6], 'line-dasharray': [3, 3] },
     });
+    // satellite only (global state 'imagery'): dark band under the dashed border
+    m.addLayer({
+      id: 'ref-oblasts-casing', type: 'line', source: 'refOblasts', layout: { ...none, 'line-join': 'round' },
+      filter: ['boolean', ['global-state', 'imagery'], false],
+      paint: { 'line-color': '#2a1840', 'line-opacity': 0.75, 'line-width': ['interpolate', ['linear'], ['zoom'], 3, 2.6, 10, 4.8] },
+    });
     m.addLayer({
       id: 'ref-oblasts', type: 'line', source: 'refOblasts', layout: { ...none, 'line-join': 'round' },
       paint: { 'line-color': '#6d4c8d', 'line-width': ['interpolate', ['linear'], ['zoom'], 3, 0.8, 10, 2], 'line-dasharray': [3, 2] },
@@ -434,24 +471,36 @@ export class OverlayLayers {
       id: 'areas-line', type: 'line', source: 'areas',
       paint: { 'line-color': ['get', 'line'], 'line-width': ['get', 'width'], 'line-opacity': ['get', 'lineOpacity'] },
     });
-    // fortifications, one layer per subtype (colours come from the source map styles)
-    const fortPaint: Record<FortType, maplibregl.LineLayerSpecification['paint']> = {
-      trench: { 'line-color': ['get', 'line'], 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 1, 13, 2.2], 'line-opacity': 0.9 },
-      // the source colours for ditches/teeth (#bcaaa4 / #bdbdbd) vanish on light basemaps -> darker, distinct tones
-      tankditch: { 'line-color': '#795548', 'line-width': ['interpolate', ['linear'], ['zoom'], 7, 1.5, 13, 4], 'line-opacity': 0.95 },
-      // dragon's teeth: dotted, with a dark core so the light grey stays visible on light basemaps
-      dragonteeth: { 'line-color': '#546e7a', 'line-width': ['interpolate', ['linear'], ['zoom'], 7, 2, 13, 4.5], 'line-dasharray': [0.6, 1.2] },
-      other: { 'line-color': ['get', 'line'], 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 1, 13, 2], 'line-opacity': 0.8, 'line-dasharray': [3, 1.5] },
+    // fortifications (static, own lazily loaded sources): a bright core on a dark casing, so
+    // they read on light, dark and satellite basemaps alike. Colours follow the source map.
+    const w = (z7: number, z13: number, z16: number): maplibregl.ExpressionSpecification =>
+      ['interpolate', ['linear'], ['zoom'], 7, z7, 13, z13, 16, z16];
+    const fortStyle: Record<FortType, { core: maplibregl.LineLayerSpecification['paint']; casing: maplibregl.LineLayerSpecification['paint'] }> = {
+      ditches: {
+        casing: { 'line-color': '#2b1d00', 'line-width': w(1.6, 3, 5), 'line-opacity': 0.8 },
+        core: { 'line-color': '#ffc300', 'line-width': w(0.7, 1.6, 3) },
+      },
+      // dragon's teeth: cyan dots on a dark band
+      teeth: {
+        casing: { 'line-color': '#00323a', 'line-width': w(1.5, 2.8, 4.5), 'line-opacity': 0.8 },
+        core: { 'line-color': '#00fff8', 'line-width': w(0.8, 1.8, 3), 'line-dasharray': [0.1, 1.8] },
+      },
+      // barbed wire: light dashes on a dark line
+      wire: {
+        casing: { 'line-color': '#1e1e1e', 'line-width': w(1.2, 2.2, 3.6), 'line-opacity': 0.8 },
+        core: { 'line-color': '#e6e6e6', 'line-width': w(0.5, 1, 1.6), 'line-dasharray': [2.5, 1.5] },
+      },
     };
     for (const f of FORT_TYPES) {
-      m.addLayer({
-        id: `fort-${f}`, type: 'line', source: 'areas', minzoom: 7,
-        filter: ['all', ['==', ['get', 'group'], 'fortification'], ['==', ['get', 'fort'], f]],
-        layout: { 'line-cap': f === 'dragonteeth' ? 'round' : 'butt' },
-        // static data: always the latest available fortification set (see DataStore.latestFortifications)
-        paint: fortPaint[f],
-      });
+      const src = `fort-${f}`;
+      // data is only fetched once the toggle is on (loadForts); a style switch re-installs it
+      if (!m.getSource(src)) {
+        m.addSource(src, { type: 'geojson', data: this.fortLoaded.has(f) ? this.fortUrl(f) : EMPTY, attribution: FORT_ATTRIBUTION, tolerance: 0.5 });
+      }
+      m.addLayer({ id: `${src}-casing`, type: 'line', source: src, minzoom: 7, layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: fortStyle[f].casing });
+      m.addLayer({ id: src, type: 'line', source: src, minzoom: 7, layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: fortStyle[f].core });
     }
+    this.loadForts(); // toggles switched on before the style was ready
     m.addLayer({
       id: 'changes-fill', type: 'fill', source: 'changes',
       paint: {
@@ -477,11 +526,16 @@ export class OverlayLayers {
       layout: { 'line-join': 'round', 'line-cap': 'round' },
       paint: { 'line-color': ['get', 'line'], 'line-width': ['interpolate', ['linear'], ['zoom'], 5, 1.5, 12, 4] },
     });
+    // satellite basemaps: bright red front line (global state 'imagery', see setImagery)
+    m.setGlobalStateProperty('imagery', this.imagery);
     m.addLayer({
       id: 'frontline', type: 'line', source: 'areas',
       filter: ['==', ['get', 'group'], 'frontline'],
       layout: { 'line-join': 'round', 'line-cap': 'round' },
-      paint: { 'line-color': ['get', 'line'], 'line-width': ['interpolate', ['linear'], ['zoom'], 5, 1.5, 12, 4] },
+      paint: {
+        'line-color': ['case', ['boolean', ['global-state', 'imagery'], false], '#ff1f1f', ['get', 'line']],
+        'line-width': ['interpolate', ['linear'], ['zoom'], 5, 1.5, 12, 4],
+      },
     });
     if (m.getLayer('frontline-prev')) m.moveLayer('frontline-prev'); // re-placed below 'tracks' right after
     m.addLayer({
