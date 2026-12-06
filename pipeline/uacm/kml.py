@@ -52,7 +52,7 @@ class Style:
 
 @dataclass(slots=True)
 class AreaFeature:
-    group: str  # 'area' | 'frontline' | 'fortification'
+    group: str  # 'area' | 'frontline'
     name: str
     side: str  # 'ru' | 'ua' | 'other'
     style: Style
@@ -381,13 +381,11 @@ def parse_kml(kml: bytes, snap_day: date | None = None) -> Snapshot:
                 lon, lat = pt
                 snap.geos.append(GeoObs(day=day, side=side, lon=lon, lat=lat, desc=desc.strip()))
 
-            else:  # areas / frontline
-                if geom["type"] == "Point":
+            else:  # areas / frontline (fortifications come from a separate source, see forts.py)
+                if geom["type"] == "Point" or kind == "fortifications" or FORT_RE.search(name):
                     continue
                 style = styles.get(_text(pm, "styleUrl").strip(), Style())
-                group = ("frontline" if kind == "frontline"
-                         else "fortification" if kind == "fortifications" or FORT_RE.search(name)
-                         else "area")
+                group = "frontline" if kind == "frontline" else "area"
                 side = "other" if group == "frontline" else area_side(name, style)
                 snap.areas.append(AreaFeature(group=group, name=name, side=side, style=style, geometry=geom))
     return snap

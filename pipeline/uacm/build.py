@@ -220,6 +220,8 @@ def aggregate(root: Path, lineage_path: Path) -> dict:
     for d in days:
         feats = []
         for group, name, side, style, h in areas_by_day[d]:
+            if group == "fortification":  # replaced by data/forts/ (see forts.py)
+                continue
             sk = json.dumps(style)
             if sk not in style_ix:
                 style_ix[sk] = len(styles)
@@ -261,8 +263,9 @@ def aggregate(root: Path, lineage_path: Path) -> dict:
                    "areaGeoms": len(used), "unitConflicts": len(conflicts), "renameLinks": len(links)},
     }
     prev = _load(data / "manifest.json", {})
-    if "static" in prev:  # written by `uacm static`
-        manifest["static"] = prev["static"]
+    for k in ("static", "forts"):  # written by `uacm static` / `uacm forts`
+        if k in prev:
+            manifest[k] = prev[k]
     old = dict(prev)
     old.pop("generated", None)
     # only bump the timestamp when content changed, so "no new data" == no diff

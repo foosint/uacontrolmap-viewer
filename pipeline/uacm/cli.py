@@ -1,11 +1,11 @@
-"""Command line entry: `uv run uacm update [--full] [--limit N] [--workers N]`."""
+"""Command line entry: `uv run uacm update [--full] [--limit N] [--workers N]`, `uacm forts [--force]`."""
 
 from __future__ import annotations
 
 import argparse
 from pathlib import Path
 
-from . import build, static
+from . import build, forts, static
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 LINEAGE = REPO_ROOT / "pipeline" / "overrides" / "unit_lineage.yaml"
@@ -24,7 +24,15 @@ def main() -> None:
         "--root", type=Path, default=REPO_ROOT)
     sub.add_parser("static", help="build data/static/ (country polygon, oblast borders)").add_argument(
         "--root", type=Path, default=REPO_ROOT)
+    fo = sub.add_parser("forts", help="update data/forts/ if the fortification source changed")
+    fo.add_argument("--force", action="store_true", help="re-download even if unchanged")
+    fo.add_argument("--root", type=Path, default=REPO_ROOT)
     a = ap.parse_args()
+
+    if a.cmd == "forts":
+        for k, v in forts.update_forts(a.root, force=a.force).items():
+            print(f"forts {k}: {v}")
+        return
 
     if a.cmd == "static":
         print(static.build_static(a.root))

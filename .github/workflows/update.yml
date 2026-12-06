@@ -60,6 +60,16 @@ jobs:
           if [ "$FULL" = "true" ]; then args+=(--full); fi
           uv run uacm update "${args[@]}"
 
+      # Fortification lines (playframap repo): re-downloaded only when the source files changed
+      # (latest commit per file vs state/forts.json). A failure keeps the previous files.
+      - name: Check fortification updates
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          FULL: ${{ inputs.full }}
+        run: |
+          if [ "$FULL" = "true" ]; then uv run uacm forts --force; else uv run uacm forts; fi
+
       - name: Detect changes
         id: after
         run: |

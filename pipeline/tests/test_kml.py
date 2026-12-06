@@ -126,6 +126,6 @@ def test_styles_and_area_sides():
     assert by["Other zone"].side == "ua"
     assert by["Neutral"].side == "other"
     for n in ("Trenches near X", "Tank Ditch 3", "Dragon Teeth line"):
-        assert by[n].group == "fortification"
+        assert n not in by  # fortifications come from forts.py, not the KMZ
     fl = [a for a in s.areas if a.group == "frontline"]
     assert len(fl) == 1 and fl[0].side == "other"

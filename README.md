@@ -1,6 +1,6 @@
 # UA Control Map viewer
 
-A static web viewer for the daily history of the front line in Ukraine. It is built from the daily KMZ snapshots published in [owlmaps/UAControlMapBackups](https://github.com/owlmaps/UAControlMapBackups). A Python pipeline turns the snapshots into compact JSON. A Vite + TypeScript + MapLibre app then shows them with a time slider: unit positions with NATO symbols, controlled areas, fortifications and geolocated events.
+A static web viewer for the daily history of the front line in Ukraine. It is built from the daily KMZ snapshots published in [owlmaps/UAControlMapBackups](https://github.com/owlmaps/UAControlMapBackups). A Python pipeline turns the snapshots into compact JSON. A Vite + TypeScript + MapLibre app then shows them with a time slider: unit positions with NATO symbols, controlled areas, fortifications and geolocated events. Fortification lines (anti-tank ditches, dragon's teeth, barbed wire) come from [playframap/playframap.github.io](https://github.com/playframap/playframap.github.io) by Playfra (@Playfra0).
 
 ## Architecture
 
@@ -35,7 +35,12 @@ data/                        deployed under /data/
   geos/YYYY-MM.json          geolocations of that month
   areas/index.json           deduplicated styles, per-day feature sets, day -> set
   areas/g/<hash>.json        area geometries (GeoJSON), shared between days
+  forts/ditches.json         fortification lines (one MultiLineString each): anti-tank ditches,
+  forts/teeth.json             dragon's teeth, barbed wire; static (not per day), by Playfra
+  forts/wire.json
 ```
+
+`state/forts.json` records the source commit of each fortification file. `uv run uacm forts` asks the GitHub API for the latest commit touching each file and re-downloads only changed ones (`--force` re-downloads all). The source commit date is written to `manifest.json` (`forts.updated`) and shown in the viewer as "updated ...". Fortification lines that used to be in the KMZ snapshots are ignored.
 
 A file fetched on day X holds the map of day X-1. `latest.kmz` (branch `latest`) is the in-progress next day.
 
@@ -53,7 +58,7 @@ npm install
 npm run dev
 ```
 
-`uacm update` options: `--full` (reprocess everything), `--limit N`, `--workers N`, `--no-cache` (do not keep downloaded KMZs in `.cache/`), `--root PATH`. `uv run uacm aggregate` rebuilds `data/` from `state/` only. Set `GITHUB_TOKEN` to avoid API rate limits (see below). `npm run dev` (and `npm run preview`) serve the repo-root `data/` folder at `/data/` automatically via a small Vite plugin; in production the workflow copies it into `web/dist/data`.
+`uacm update` options: `--full` (reprocess everything), `--limit N`, `--workers N`, `--no-cache` (do not keep downloaded KMZs in `.cache/`), `--root PATH`. `uv run uacm aggregate` rebuilds `data/` from `state/` only; `uv run uacm forts` updates the fortification lines. Set `GITHUB_TOKEN` to avoid API rate limits (see below). `npm run dev` (and `npm run preview`) serve the repo-root `data/` folder at `/data/` automatically via a small Vite plugin; in production the workflow copies it into `web/dist/data`.
 
 ### GitHub token (`GITHUB_TOKEN`)
 
@@ -115,6 +120,6 @@ Snapshot discovery matches any `YYYY/yymmdd_HHMM.kmz` path in the source reposit
 
 ## Deployment
 
-`.github/workflows/update.yml` runs twice a day (07:17 and 19:17 UTC), on push to `main`, and manually (`full` input reprocesses everything). It restores `data/` and `state/` from the `data` branch, runs the pipeline, force-pushes a fresh orphan commit if anything changed, builds the viewer and deploys to GitHub Pages. Scheduled runs without new data skip the deploy.
+`.github/workflows/update.yml` runs twice a day (07:17 and 19:17 UTC), on push to `main`, and manually (`full` input reprocesses everything). It restores `data/` and `state/` from the `data` branch, runs the pipeline, checks the fortification source for updates, force-pushes a fresh orphan commit if anything changed, builds the viewer and deploys to GitHub Pages. Scheduled runs without new data skip the deploy.
 
 One-time setup: in the repository go to Settings -> Pages -> Source and choose **GitHub Actions**. The first run creates the `data` branch by itself and processes the full archive, which takes a while.
