@@ -1,0 +1,8 @@
+Reference layers (data/static/)
+
+Country polygon and oblast/region borders: geoBoundaries gbOpen (https://www.geoboundaries.org; Runfola et al. 2020, PLoS ONE), datasets UKR ADM0/ADM1 and RUS ADM1.
+Licence reported by the geoBoundaries API: Open Data Commons Open Database License 1.0 (source: OpenStreetMap, Wambacher, https://www.openstreetmap.org/copyright).
+Attribution: Boundaries (c) OpenStreetMap contributors via geoBoundaries, ODbL 1.0.
+Russia is clipped to west of 60 deg E; lines are simplified and shared borders dissolved.
+
+Rivers and railways are rendered from OpenFreeMap / OpenMapTiles vector tiles (c) OpenMapTiles (c) OpenStreetMap contributors; no data is stored here.
